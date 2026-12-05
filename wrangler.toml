@@ -4,5 +4,5 @@ compatibility_date = "2026-12-01"
 
 [[kv_namespaces]]
 binding = "GRABORIX_KV"
-id = "graborix_stats_kv"
-preview_id = "graborix_stats_kv_preview"
+id = "7e6d9080b3284e448dac2a6fa163ffd8"
+preview_id = "7e6d9080b3284e448dac2a6fa163ffd8"
