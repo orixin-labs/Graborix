@@ -761,11 +761,13 @@ export default function App() {
                         src={result.thumbnail}
                         alt=""
                         aria-hidden="true"
+                        referrerPolicy="no-referrer"
                         className="absolute inset-0 w-full h-full object-cover blur-xl scale-110 opacity-60"
                       />
                       <img
                         src={result.thumbnail}
                         alt={result.title}
+                        referrerPolicy="no-referrer"
                         onError={() => setThumbFailed(true)}
                         className="relative w-full h-full object-contain"
                       />

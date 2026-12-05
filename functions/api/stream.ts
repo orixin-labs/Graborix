@@ -13,7 +13,7 @@ const ALLOWED_CDN_HOSTS = [
 export const onRequestGet: PagesFunction = async (context) => {
   const reqUrl = new URL(context.request.url);
   const targetUrl = reqUrl.searchParams.get('url');
-  const mode = reqUrl.searchParams.get('mode') || 'download';
+  const mode = reqUrl.searchParams.get('mode') || (reqUrl.searchParams.get('inline') ? 'thumb' : 'download');
   const rawFilename = reqUrl.searchParams.get('filename') || 'graborix_media';
   const ext = reqUrl.searchParams.get('ext') === 'm4a' ? 'm4a' : 'mp4';
 

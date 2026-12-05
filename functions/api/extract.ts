@@ -293,10 +293,71 @@ async function extractVimeoFromPlayerPage(
     if (!res.ok) return null;
 
     const html = await res.text();
-    const configJson = extractPlayerConfigJson(html);
-    if (!configJson) return null;
 
-    return buildVimeoResult(configJson, oembed);
+    // (a) window.playerConfig / var config
+    const configJson = extractPlayerConfigJson(html);
+    if (configJson) {
+      const built = buildVimeoResult(configJson, oembed);
+      if (built) return built;
+    }
+
+    // (b) signed "config_url" embedded in the player HTML (bypasses /config IP blocks)
+    const signedConfigUrl = extractVimeoConfigUrl(html);
+    if (signedConfigUrl) {
+      const built = await fetchVimeoSignedConfig(signedConfigUrl, oembed);
+      if (built) return built;
+    }
+
+    // (c) raw "progressive":[ ... ] JSON array via regex
+    const built = buildVimeoResultFromProgressiveJson(html, oembed);
+    if (built) return built;
+
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function extractVimeoConfigUrl(html: string): string | null {
+  const match = html.match(/"config_url":"(https:\\\/\\\/[^"]+)"/);
+  if (!match?.[1]) return null;
+  return match[1].replace(/\\\//g, '/').replace(/\\u0026/g, '&');
+}
+
+async function fetchVimeoSignedConfig(
+  configUrl: string,
+  oembed?: VimeoMeta | null
+): Promise<ExtractionResponse | null> {
+  try {
+    const res = await fetch(configUrl, {
+      headers: {
+        'User-Agent': USER_AGENT,
+        Accept: 'application/json',
+        Referer: 'https://vimeo.com/',
+      },
+    });
+    if (!res.ok) return null;
+
+    const data = (await res.json()) as any;
+    return buildVimeoResult(data, oembed);
+  } catch {
+    return null;
+  }
+}
+
+function buildVimeoResultFromProgressiveJson(
+  html: string,
+  oembed?: VimeoMeta | null
+): ExtractionResponse | null {
+  const match = html.match(/"progressive":(\[[\s\S]*?\])/);
+  if (!match?.[1]) return null;
+
+  try {
+    const cleaned = match[1].replace(/\\\//g, '/').replace(/\\u0026/g, '&');
+    const progressive = JSON.parse(cleaned);
+    if (!Array.isArray(progressive) || progressive.length === 0) return null;
+
+    return buildVimeoResult({ request: { files: { progressive } }, video: {} }, oembed);
   } catch {
     return null;
   }
@@ -532,9 +593,7 @@ function buildThreadsResult(html: string, normalized: string): ExtractionRespons
   const videoUrls = extractThreadsVideoUrls(html);
   if (videoUrls.length === 0) return null;
 
-  const thumbMatch =
-    html.match(/"image_versions2":\{"candidates":\[\{"url":"([^"]+)"/) ||
-    html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i);
+  const thumbMatch = extractThreadsThumbnail(html);
   const captionMatch =
     html.match(/"caption":\{"text":"([^"]+)"/) ||
     html.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)["']/i);
@@ -563,9 +622,29 @@ function buildThreadsResult(html: string, normalized: string): ExtractionRespons
     author: authorMatch?.[1] ? `@${authorMatch[1]}` : undefined,
     caption,
     hashtags,
-    thumbnail: thumbMatch?.[1] ? decodeHtmlAndUnicode(thumbMatch[1]) : undefined,
+    thumbnail: thumbMatch || undefined,
     options,
   };
+}
+
+function extractThreadsThumbnail(html: string): string | null {
+  // Top-level media cover
+  const topLevel = html.match(/"image_versions2":\{"candidates":\[\{"url":"([^"]+)"/);
+  if (topLevel?.[1]) return decodeHtmlAndUnicode(topLevel[1]);
+
+  // Carousel: first item's cover
+  const carousel = html.match(
+    /"carousel_media":\[\{"image_versions2":\{"candidates":\[\{"url":"([^"]+)"/
+  );
+  if (carousel?.[1]) return decodeHtmlAndUnicode(carousel[1]);
+
+  // Open Graph fallback
+  const og = html.match(
+    /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i
+  );
+  if (og?.[1]) return decodeHtmlAndUnicode(og[1]);
+
+  return null;
 }
 
 function extractThreadsVideoUrls(html: string): string[] {
