@@ -3,6 +3,7 @@ import {
   extractHashtags,
   extractLinkedInPost,
   resolveRedirectUrl,
+  decodeHtmlAndUnicode,
 } from './metaParser';
 import { ExtractionResponse, MediaOption, SupportedPlatform } from './types';
 
@@ -12,6 +13,12 @@ interface Env {
 
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+const THREADS_MOBILE_UA =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+
+const THREADS_CRAWLER_UA =
+  'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)';
 
 export const onRequestPost: PagesFunction<Env> = async (context) => {
   try {
@@ -64,7 +71,9 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
         result = await extractVimeo(cleanTargetUrl);
       } else if (platform === 'x') {
         result = await extractX(cleanTargetUrl);
-      } else if (platform === 'facebook' || platform === 'instagram' || platform === 'threads') {
+      } else if (platform === 'threads') {
+        result = await extractThreads(cleanTargetUrl);
+      } else if (platform === 'facebook' || platform === 'instagram') {
         result = await extractMetaMedia(cleanTargetUrl, platform);
       }
     } catch {
@@ -116,7 +125,9 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
 };
 
 async function extractVimeo(url: string): Promise<ExtractionResponse | null> {
-  const idMatch = url.match(/vimeo\.com\/(?:video\/|manage\/videos\/)?(\d+)/i);
+  const idMatch = url.match(
+    /(?:player\.)?vimeo\.com\/(?:video\/|manage\/videos\/|channels\/[^/]+\/)?(\d+)/i
+  );
   if (!idMatch) return null;
   const videoId = idMatch[1];
 
@@ -161,7 +172,7 @@ async function extractVimeo(url: string): Promise<ExtractionResponse | null> {
       if (progressive.length === 0) continue;
 
       const options: MediaOption[] = progressive
-        .sort((a: any, b: any) => (b.height || 0) - (a.height || 0))
+        .sort((a: any, b: any) => (b.width || b.height || 0) - (a.width || a.height || 0))
         .map((file: any, idx: number) => ({
           id: `vimeo-${idx}`,
           quality: file.quality || `${file.height}p`,
@@ -188,6 +199,111 @@ async function extractVimeo(url: string): Promise<ExtractionResponse | null> {
   }
 
   return null;
+}
+
+async function extractThreads(url: string): Promise<ExtractionResponse | null> {
+  try {
+    let targetUrl = url;
+    if (/threads\.(?:net|com)\/share\//i.test(targetUrl)) {
+      targetUrl = await resolveRedirectUrl(targetUrl);
+    }
+
+    // Normalize threads.com -> threads.net for embed/fallback endpoints
+    const normalized = targetUrl
+      .replace(/threads\.com/i, 'threads.net')
+      .split('?')[0]
+      .replace(/\/$/, '');
+
+    // Try the /embed URL first, then the raw post URL
+    const endpoints = [`${normalized}/embed`, normalized];
+    const userAgents = [THREADS_MOBILE_UA, THREADS_CRAWLER_UA];
+
+    for (const endpoint of endpoints) {
+      for (const ua of userAgents) {
+        const res = await fetch(endpoint, {
+          headers: {
+            'User-Agent': ua,
+            Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'Accept-Language': 'en-US,en;q=0.9',
+          },
+        });
+
+        if (!res.ok) continue;
+        const html = await res.text();
+
+        const videoCandidates = [
+          ...html.matchAll(
+            /"video_versions":\[\{"type":\d+,"width":\d+,"height":\d+,"url":"([^"]+)"/g
+          ),
+          ...html.matchAll(/"video_versions":\[\{"type":\d+,"url":"([^"]+)"/g),
+          ...html.matchAll(/"playable_url_quality_hd":"([^"]+)"/g),
+          ...html.matchAll(/"playable_url":"([^"]+)"/g),
+          ...html.matchAll(/"url":"(https:\\\/\\\/[^"]+\.mp4[^"]*)"/g),
+        ];
+
+        let primaryUrl = videoCandidates.length > 0 ? videoCandidates[0][1] : '';
+
+        if (!primaryUrl) {
+          const ogVideo =
+            html.match(
+              /<meta[^>]+property=["']og:video:secure_url["'][^>]+content=["']([^"']+)["']/i
+            ) ||
+            html.match(
+              /<meta[^>]+property=["']og:video["'][^>]+content=["']([^"']+)["']/i
+            );
+          if (ogVideo?.[1]) {
+            primaryUrl = ogVideo[1];
+          }
+        }
+
+        if (!primaryUrl) continue;
+
+        const decodedPrimaryUrl = decodeHtmlAndUnicode(primaryUrl);
+        const thumbMatch =
+          html.match(/"image_versions2":\{"candidates":\[\{"url":"([^"]+)"/) ||
+          html.match(
+            /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i
+          );
+        const captionMatch =
+          html.match(/"caption":\{"text":"([^"]+)"/) ||
+          html.match(
+            /<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)["']/i
+          );
+        const authorMatch = normalized.match(/threads\.net\/@([\w.]+)/i);
+
+        const caption = captionMatch?.[1] ? decodeHtmlAndUnicode(captionMatch[1]) : '';
+        const hashtags = extractHashtags(caption);
+        const cleanCaption = caption.replace(/\s+/g, ' ').trim();
+        const title = cleanCaption
+          ? cleanCaption.length > 85
+            ? `${cleanCaption.slice(0, 82)}...`
+            : cleanCaption
+          : 'Threads Video';
+
+        return {
+          platform: 'threads',
+          title,
+          author: authorMatch?.[1] ? `@${authorMatch[1]}` : undefined,
+          caption,
+          hashtags,
+          thumbnail: thumbMatch?.[1] ? decodeHtmlAndUnicode(thumbMatch[1]) : undefined,
+          options: [
+            {
+              id: 'threads-hd',
+              quality: 'HD Original',
+              format: 'mp4',
+              kind: 'video',
+              url: decodedPrimaryUrl,
+            },
+          ],
+        };
+      }
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 async function extractX(url: string): Promise<ExtractionResponse | null> {
