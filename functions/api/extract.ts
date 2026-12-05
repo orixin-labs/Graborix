@@ -1,0 +1,375 @@
+import {
+  extractMetaMedia,
+  extractHashtags,
+  extractLinkedInPost,
+  resolveRedirectUrl,
+} from './metaParser';
+import { ExtractionResponse, MediaOption, SupportedPlatform } from './types';
+
+interface Env {
+  COBALT_FALLBACK_URL?: string;
+}
+
+const USER_AGENT =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+export const onRequestPost: PagesFunction<Env> = async (context) => {
+  try {
+    const body = (await context.request.json()) as {
+      url?: string;
+      platform?: SupportedPlatform;
+    };
+    const targetUrl = body.url?.trim();
+    const platform = body.platform || 'unknown';
+
+    if (!targetUrl) {
+      return jsonResponse({ error: 'Please provide a valid media URL.' }, 400);
+    }
+
+    // 1. Check Cloudflare Edge Cache (1-hour TTL) to prevent upstream rate limits
+    const cache = caches.default;
+    const cacheKey = new Request(
+      `https://graborix.internal/v6/extract?url=${encodeURIComponent(targetUrl)}`
+    );
+    const cachedMatch = await cache.match(cacheKey);
+    if (cachedMatch) {
+      const cachedPayload = (await cachedMatch.json()) as ExtractionResponse;
+      return jsonResponse({ ...cachedPayload, cached: true }, 200);
+    }
+
+    // Normalize the target URL: resolve share links and strip tracking parameters
+    let cleanTargetUrl = targetUrl;
+    if (platform === 'threads' || platform === 'instagram') {
+      if (/\/share\//i.test(cleanTargetUrl)) {
+        cleanTargetUrl = await resolveRedirectUrl(cleanTargetUrl);
+      }
+      cleanTargetUrl = cleanTargetUrl.split('?')[0];
+    } else if (platform === 'linkedin') {
+      if (/lnkd\.in/i.test(cleanTargetUrl)) {
+        cleanTargetUrl = await resolveRedirectUrl(cleanTargetUrl);
+      }
+      cleanTargetUrl = cleanTargetUrl.split('?')[0];
+    } else if (platform === 'vimeo') {
+      cleanTargetUrl = cleanTargetUrl.split('?')[0];
+    }
+
+    let result: ExtractionResponse | null = null;
+
+    if (platform === 'linkedin') {
+      result = await extractLinkedInPost(cleanTargetUrl);
+      if (!result || result.options.length === 0) {
+        result = await extractViaExternalFallback(cleanTargetUrl, context.env.COBALT_FALLBACK_URL);
+      }
+    } else if (platform === 'vimeo') {
+      result = await extractVimeo(cleanTargetUrl);
+    } else if (platform === 'x') {
+      result = await extractX(cleanTargetUrl);
+    } else if (platform === 'facebook' || platform === 'instagram' || platform === 'threads') {
+      result = await extractMetaMedia(cleanTargetUrl, platform);
+    }
+
+    // Fall back to the Hugging Face extraction engine if the native path failed
+    if (
+      (platform === 'facebook' ||
+        platform === 'instagram' ||
+        platform === 'threads' ||
+        platform === 'linkedin' ||
+        platform === 'vimeo') &&
+      (!result || result.options.length === 0) &&
+      context.env.COBALT_FALLBACK_URL
+    ) {
+      result = await extractViaExternalFallback(cleanTargetUrl, context.env.COBALT_FALLBACK_URL);
+    }
+
+    if (!result || result.options.length === 0) {
+      return jsonResponse(
+        {
+          error:
+            'Could not extract a downloadable video stream. Confirm the post is public and contains a video.',
+        },
+        422
+      );
+    }
+
+    // Deduplicate options by URL so identical streams never produce duplicate buttons
+    const seenUrls = new Set<string>();
+    result.options = result.options.filter((opt) => {
+      if (seenUrls.has(opt.url)) return false;
+      seenUrls.add(opt.url);
+      return true;
+    });
+
+    // Route thumbnails through our proxy if hosted on Meta CDNs to avoid CORP blocking
+    if (result.thumbnail && shouldProxyThumbnail(result.thumbnail)) {
+      result.thumbnail = `/api/stream?mode=thumb&url=${encodeURIComponent(result.thumbnail)}`;
+    }
+
+    const response = jsonResponse(result, 200, {
+      'Cache-Control': 'public, max-age=3600',
+    });
+
+    context.waitUntil(cache.put(cacheKey, response.clone()));
+
+    return response;
+  } catch {
+    return jsonResponse(
+      { error: 'Upstream platform did not respond in time. Try again shortly.' },
+      500
+    );
+  }
+};
+
+async function extractVimeo(url: string): Promise<ExtractionResponse | null> {
+  const idMatch = url.match(/vimeo\.com\/(?:video\/|manage\/videos\/)?(\d+)/i);
+  if (!idMatch) return null;
+  const videoId = idMatch[1];
+
+  // Direct player config is always attempted; a signed config_url from the page is preferred.
+  const candidateConfigUrls = [`https://player.vimeo.com/video/${videoId}/config`];
+
+  try {
+    const pageRes = await fetch(`https://vimeo.com/${videoId}`, {
+      headers: {
+        'User-Agent': USER_AGENT,
+        Accept: 'text/html,application/xhtml+xml',
+      },
+    });
+    if (pageRes.ok) {
+      const pageHtml = await pageRes.text();
+      const signedConfigMatch = pageHtml.match(
+        /"config_url":"(https:\\\/\\\/player\.vimeo\.com\\\/video\\\/\d+\\\/config[^"]+)"/
+      );
+      if (signedConfigMatch?.[1]) {
+        candidateConfigUrls.unshift(
+          signedConfigMatch[1].replace(/\\\//g, '/').replace(/\\u0026/g, '&')
+        );
+      }
+    }
+  } catch {
+    // Fall back to the direct player config URL
+  }
+
+  for (const configUrl of candidateConfigUrls) {
+    try {
+      const configRes = await fetch(configUrl, {
+        headers: {
+          'User-Agent': USER_AGENT,
+          Accept: 'application/json',
+          Referer: 'https://vimeo.com/',
+        },
+      });
+      if (!configRes.ok) continue;
+
+      const data = (await configRes.json()) as any;
+      const progressive = data?.request?.files?.progressive || [];
+      if (progressive.length === 0) continue;
+
+      const options: MediaOption[] = progressive
+        .sort((a: any, b: any) => (b.height || 0) - (a.height || 0))
+        .map((file: any, idx: number) => ({
+          id: `vimeo-${idx}`,
+          quality: file.quality || `${file.height}p`,
+          format: 'mp4' as const,
+          kind: 'video' as const,
+          url: file.url,
+        }));
+
+      const title = data?.video?.title || 'Vimeo Video';
+      const author = data?.video?.owner?.name;
+
+      return {
+        platform: 'vimeo',
+        title,
+        author,
+        caption: title,
+        hashtags: extractHashtags(title),
+        thumbnail: data?.video?.thumbs?.['640'] || data?.video?.thumbs?.base,
+        options,
+      };
+    } catch {
+      continue;
+    }
+  }
+
+  return null;
+}
+
+async function extractX(url: string): Promise<ExtractionResponse | null> {
+  const idMatch = url.match(/status(?:es)?\/(\d+)/i);
+  if (!idMatch) return null;
+
+  const tweetId = idMatch[1];
+  const token = ((Number(tweetId) / 1e15) * Math.PI).toString(36).replace(/(0+|\.)/g, '');
+  const syndicationUrl = `https://cdn.syndication.twimg.com/tweet-result?id=${tweetId}&lang=en&token=${token}`;
+
+  const res = await fetch(syndicationUrl, {
+    headers: { 'User-Agent': USER_AGENT },
+  });
+  if (!res.ok) return null;
+
+  const data = (await res.json()) as any;
+  const variants = data?.mediaDetails?.[0]?.video_info?.variants || [];
+
+  const mp4Variants = variants
+    .filter((v: any) => v.content_type === 'video/mp4')
+    .sort((a: any, b: any) => (b.bitrate || 0) - (a.bitrate || 0));
+
+  const options: MediaOption[] = mp4Variants.map((v: any, idx: number) => {
+    const kbps = Math.round((v.bitrate || 0) / 1000);
+    let qualityLabel = `SD (${kbps} kbps)`;
+    if (idx === 0) qualityLabel = 'HD (Highest)';
+    else if (idx === 1 && mp4Variants.length > 2) qualityLabel = 'Medium (720p)';
+
+    return {
+      id: `x-${idx}`,
+      quality: qualityLabel,
+      format: 'mp4' as const,
+      kind: 'video' as const,
+      url: v.url,
+    };
+  });
+
+  // Add audio-only option from lowest-bitrate MP4 stream for fast audio saving
+  if (mp4Variants.length > 0) {
+    const lightestStream = mp4Variants[mp4Variants.length - 1];
+    options.push({
+      id: 'x-audio',
+      quality: 'Audio Track',
+      format: 'm4a',
+      kind: 'audio',
+      url: lightestStream.url,
+    });
+  }
+
+  const caption = data?.text || '';
+  const author = data?.user?.screen_name ? `@${data.user.screen_name}` : undefined;
+
+  return {
+    platform: 'x',
+    title: caption ? caption.slice(0, 75) : 'X Video Post',
+    author,
+    caption,
+    hashtags: extractHashtags(caption),
+    thumbnail: data?.mediaDetails?.[0]?.media_url_https,
+    options,
+  };
+}
+
+async function extractViaExternalFallback(
+  url: string,
+  fallbackBaseUrl?: string
+): Promise<ExtractionResponse | null> {
+  const baseUrl = (
+    fallbackBaseUrl || 'https://orixinlabs-graborix-engine.hf.space'
+  ).replace(/\/$/, '');
+
+  try {
+    const callRes = await fetch(`${baseUrl}/gradio_api/call/extract`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({ data: [url] }),
+    });
+
+    if (!callRes.ok) return null;
+    const callJson = (await callRes.json()) as { event_id?: string };
+    if (!callJson.event_id) return null;
+
+    const resultRes = await fetch(
+      `${baseUrl}/gradio_api/call/extract/${callJson.event_id}`,
+      {
+        headers: { Accept: 'text/event-stream' },
+      }
+    );
+
+    if (!resultRes.ok) return null;
+    const sseText = await resultRes.text();
+
+    let payloadLine = '';
+    const lines = sseText.split('\n');
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i].trim();
+      if (line.startsWith('data: ')) {
+        const candidate = line.slice(6).trim();
+        if (candidate && candidate !== 'null') {
+          payloadLine = candidate;
+        }
+      }
+    }
+
+    if (!payloadLine) return null;
+    const parsedPayload = JSON.parse(payloadLine);
+    const resultObj = Array.isArray(parsedPayload) ? parsedPayload[0] : parsedPayload;
+
+    if (!resultObj || resultObj.error || !resultObj.url) {
+      return null;
+    }
+
+    const options: MediaOption[] = [];
+    if (Array.isArray(resultObj.formats) && resultObj.formats.length > 0) {
+      resultObj.formats.slice(0, 3).forEach((fmt: any, idx: number) => {
+          if (fmt.url) {
+            options.push({
+              id: `hf-fmt-${idx}`,
+              quality: fmt.quality || 'MP4 Video',
+              format: 'mp4',
+              kind: 'video',
+              url: fmt.url,
+            });
+          }
+        });
+    }
+
+    if (options.length === 0) {
+      options.push({
+        id: 'hf-best',
+        quality: 'HD Original',
+        format: 'mp4',
+        kind: 'video',
+        url: resultObj.url,
+      });
+    }
+
+    const detected: SupportedPlatform = /linkedin\.com/i.test(url)
+      ? 'linkedin'
+      : /instagram\.com/i.test(url)
+        ? 'instagram'
+        : /threads\.(?:net|com)/i.test(url)
+          ? 'threads'
+          : /vimeo\.com/i.test(url)
+            ? 'vimeo'
+            : /x\.com|twitter\.com/i.test(url)
+              ? 'x'
+              : 'facebook';
+
+    const title = resultObj.title || 'Extracted Video';
+
+    return {
+      platform: detected,
+      title,
+      author: resultObj.author || undefined,
+      caption: title,
+      hashtags: extractHashtags(title),
+      thumbnail: resultObj.thumbnail || undefined,
+      options,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function shouldProxyThumbnail(thumbUrl: string): boolean {
+  return /fbcdn\.net|cdninstagram\.com/i.test(thumbUrl);
+}
+
+function jsonResponse(data: unknown, status = 200, extraHeaders: Record<string, string> = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'Content-Type': 'application/json',
+      ...extraHeaders,
+    },
+  });
+}

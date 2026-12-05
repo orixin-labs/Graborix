@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#F4F6F9" />
+    <title>Graborix — Download Videos, Audio &amp; Captions from Social Platforms</title>
+    <meta
+      name="description"
+      content="Graborix is a free web tool by Orixin Labs that downloads videos, audio tracks, and captions directly from Facebook, Instagram, Threads, X, LinkedIn, and Vimeo."
+    />
+    <meta name="thumbnail" content="https://graborix.orixinlabs.com/og-square.png" />
+    <link rel="canonical" href="https://graborix.orixinlabs.com/" />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="alternate" type="text/plain" href="/llms.txt" title="LLMs.txt" />
+
+    <!-- OpenGraph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Graborix" />
+    <meta property="og:url" content="https://graborix.orixinlabs.com/" />
+    <meta property="og:title" content="Graborix — Download Videos, Audio &amp; Captions from Social Platforms" />
+    <meta
+      property="og:description"
+      content="Download videos, audio, and captions from social platforms straight to your browser with no ads."
+    />
+    <meta property="og:image" content="https://graborix.orixinlabs.com/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Graborix — Download Videos, Audio and Captions from Social Platforms" />
+    <meta property="og:image" content="https://graborix.orixinlabs.com/og-square.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="1200" />
+
+    <!-- Twitter / X Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Graborix — Download Videos, Audio &amp; Captions from Social Platforms" />
+    <meta
+      name="twitter:description"
+      content="Download videos, audio, and captions from social platforms straight to your browser with no ads."
+    />
+    <meta name="twitter:image" content="https://graborix.orixinlabs.com/og-image.png" />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+
+    <!-- Structured Data for Google Search (with 1:1 Square Thumbnail & FAQ Rich Snippets) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebApplication",
+            "name": "Graborix",
+            "url": "https://graborix.orixinlabs.com/",
+            "description": "Graborix is a free web tool by Orixin Labs that downloads videos, audio tracks, and captions directly from Facebook, Instagram, Threads, X, LinkedIn, and Vimeo.",
+            "applicationCategory": "MultimediaApplication",
+            "operatingSystem": "All",
+            "browserRequirements": "Requires JavaScript",
+            "image": [
+              "https://graborix.orixinlabs.com/og-square.png",
+              "https://graborix.orixinlabs.com/og-image.png"
+            ],
+            "thumbnailUrl": "https://graborix.orixinlabs.com/og-square.png",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            },
+            "creator": {
+              "@type": "Organization",
+              "name": "Orixin Labs",
+              "url": "https://orixinlabs.com"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Which platforms and formats does Graborix support?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Graborix downloads MP4 videos and M4A audio tracks from public posts on Facebook, Instagram, Threads, X (Twitter), LinkedIn, and Vimeo, along with post captions and hashtags."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Where are my downloaded files and history stored?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Videos and audio files save straight to your device's Downloads folder, while your link history is kept privately inside your browser storage."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Why can I not download from a private group or friends-only post?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Graborix never asks for your social media login or cookies, so it only accesses publicly shared posts and reels."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can I send links directly from social apps without copying and pasting?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Once you install Graborix from your browser, it appears in your system Share sheet so you can send links straight from social apps in one tap."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How do I copy a video link from each platform?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Open any public post on Facebook, Instagram, Threads, X (Twitter), LinkedIn, or Vimeo, tap the Share or three-dot menu icon, and choose Copy link. Then paste it into Graborix or tap Paste & Grab."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body class="antialiased selection:bg-sky-500/20 selection:text-sky-900 dark:selection:text-sky-200">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+    <script>
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('/sw.js').catch(() => {});
+        });
+      }
+    </script>
+  </body>
+</html>

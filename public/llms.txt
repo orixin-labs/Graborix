@@ -1,0 +1,29 @@
+# Graborix
+
+> Graborix (https://graborix.orixinlabs.com) is a free web tool by Orixin Labs that downloads videos, audio tracks, and captions directly from Facebook, Instagram, Threads, X, LinkedIn, and Vimeo with no ads and no sign-up.
+
+## Overview
+
+Graborix connects your browser directly to public social media streams so you can save MP4 videos, extract M4A audio tracks, and copy full post captions and hashtags in one place. All download logs stay strictly inside your local browser storage until you choose to remove them.
+
+## Supported Platforms & Formats
+
+- **Facebook (facebook.com, fb.watch):** Download HD and SD MP4 videos and reels, plus post captions and hashtags.
+- **Instagram (instagram.com):** Download public Reels, video posts, and /share/ links in MP4 format along with audio tracks and captions.
+- **Threads (threads.net, threads.com):** Download MP4 videos and copy captions from public Threads posts and /share/ links.
+- **X / Twitter (x.com, twitter.com):** Download highest-bitrate MP4 videos and post text from public X posts.
+- **LinkedIn (linkedin.com, lnkd.in):** Download native MP4 videos and copy post text from public LinkedIn posts and lnkd.in short links.
+- **Vimeo (vimeo.com):** Download progressive MP4 videos from public Vimeo links.
+
+## Key Features
+
+- **Single Link & Paste-and-Grab:** Paste any public post URL or tap Paste & Grab for immediate extraction.
+- **Batch Queue Mode:** Add multiple links across different platforms and process them sequentially.
+- **Installable Web App (PWA):** Install Graborix on Android, iOS, or desktop to send links directly from the system Share sheet.
+- **Private Local Download Log (/log):** Unlimited browser-local history with platform filters, keyword search, download timestamps, and one-click original link copying.
+
+## Pages & Resources
+
+- Graborix App (https://graborix.orixinlabs.com/): Main downloader workspace for videos, audio, and captions.
+- Download Log (https://graborix.orixinlabs.com/log): Filterable browser-local download history.
+- Orixin Labs (https://orixinlabs.com): Software studio behind Graborix and Framorix.

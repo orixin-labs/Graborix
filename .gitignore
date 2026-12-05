@@ -1,0 +1,7 @@
+node_modules
+dist
+.wrangler
+.dev.vars
+tsconfig.tsbuildinfo
+*.log
+.DS_Store
