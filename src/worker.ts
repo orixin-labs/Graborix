@@ -1,6 +1,6 @@
 import { onRequestPost as onExtractPost } from '../functions/api/extract';
 import { onRequestGet as onStatsGet, onRequestPost as onStatsPost } from '../functions/api/stats';
-import { onRequestGet as onStreamGet } from '../functions/api/stream';
+import { onRequestGet as streamGet } from '../functions/api/stream';
 
 interface Env {
   COBALT_FALLBACK_URL?: string;
@@ -65,8 +65,8 @@ export default {
 
     if (pathname === '/api/stream') {
       if (request.method === 'OPTIONS') return preflight();
-      if (request.method === 'GET') {
-        return onStreamGet(buildContext(request, env, ctx, '/api/stream'));
+      if (request.method === 'GET' || request.method === 'HEAD') {
+        return streamGet(buildContext(request, env, ctx, '/api/stream'));
       }
       return methodNotAllowed();
     }
