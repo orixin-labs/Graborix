@@ -46,7 +46,10 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
 
     // Normalize the target URL: resolve share links and strip tracking parameters
     let cleanTargetUrl = targetUrl;
-    if (platform === 'threads' || platform === 'instagram') {
+    if (platform === 'threads') {
+      // Always resolve the canonical post URL first (handles /share/ short links)
+      cleanTargetUrl = await resolveThreadsUrl(targetUrl);
+    } else if (platform === 'instagram') {
       if (/\/share\//i.test(cleanTargetUrl)) {
         cleanTargetUrl = await resolveRedirectUrl(cleanTargetUrl);
       }
@@ -58,6 +61,12 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       cleanTargetUrl = cleanTargetUrl.split('?')[0];
     } else if (platform === 'vimeo') {
       cleanTargetUrl = cleanTargetUrl.split('?')[0];
+    }
+
+    // Canonical URL handed to the external fallback: always resolved, never a /share/ link
+    let fallbackUrl = cleanTargetUrl;
+    if (platform === 'vimeo') {
+      fallbackUrl = canonicalVimeoUrl(cleanTargetUrl) || cleanTargetUrl;
     }
 
     let result: ExtractionResponse | null = null;
@@ -83,7 +92,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     // Fall back to the Hugging Face engine whenever native extraction failed, timed out,
     // returned a network error, or produced empty/login-walled HTML.
     if ((!result || result.options.length === 0) && context.env.COBALT_FALLBACK_URL) {
-      result = await extractViaExternalFallback(cleanTargetUrl, context.env.COBALT_FALLBACK_URL);
+      result = await extractViaExternalFallback(fallbackUrl, context.env.COBALT_FALLBACK_URL);
     }
 
     if (!result || result.options.length === 0) {
@@ -123,6 +132,45 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     );
   }
 };
+
+async function resolveThreadsUrl(inputUrl: string): Promise<string> {
+  const normalizedInput = inputUrl.replace(/threads\.com/i, 'threads.net').split('?')[0];
+
+  try {
+    const res = await fetch(inputUrl, {
+      method: 'GET',
+      redirect: 'follow',
+      headers: {
+        'User-Agent': THREADS_CRAWLER_UA,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      },
+    });
+
+    const resolved = (res.url || inputUrl)
+      .replace(/threads\.com/i, 'threads.net')
+      .split('?')[0]
+      .replace(/\/$/, '');
+
+    // Prefer a canonical .../post/... URL over the raw /share/ short link
+    if (resolved && /threads\.net\/@[^/]+\/post\//i.test(resolved)) {
+      return resolved;
+    }
+    if (resolved && !/\/share\//i.test(resolved)) {
+      return resolved;
+    }
+  } catch {
+    // Fall through to the normalized input
+  }
+
+  return normalizedInput.replace(/\/$/, '');
+}
+
+function canonicalVimeoUrl(url: string): string | null {
+  const idMatch = url.match(
+    /(?:player\.)?vimeo\.com\/(?:video\/|manage\/videos\/|channels\/[^/]+\/)?(\d+)/i
+  );
+  return idMatch ? `https://vimeo.com/${idMatch[1]}` : null;
+}
 
 async function extractVimeo(url: string): Promise<ExtractionResponse | null> {
   const idMatch = url.match(
@@ -417,26 +465,58 @@ async function extractViaExternalFallback(
     const parsedPayload = JSON.parse(payloadLine);
     const resultObj = Array.isArray(parsedPayload) ? parsedPayload[0] : parsedPayload;
 
-    if (!resultObj || resultObj.error || !resultObj.url) {
+    if (!resultObj || resultObj.error || resultObj.status === 'error') {
       return null;
     }
 
     const options: MediaOption[] = [];
-    if (Array.isArray(resultObj.formats) && resultObj.formats.length > 0) {
-      resultObj.formats.slice(0, 3).forEach((fmt: any, idx: number) => {
-          if (fmt.url) {
-            options.push({
-              id: `hf-fmt-${idx}`,
-              quality: fmt.quality || 'MP4 Video',
-              format: 'mp4',
-              kind: 'video',
-              url: fmt.url,
-            });
-          }
+
+    // Cobalt-style response: status "tunnel" / "redirect" carries a single direct URL
+    if (resultObj.status === 'tunnel' || resultObj.status === 'redirect') {
+      if (resultObj.url) {
+        options.push({
+          id: 'hf-best',
+          quality: 'HD Original',
+          format: 'mp4',
+          kind: 'video',
+          url: resultObj.url,
         });
+      }
     }
 
-    if (options.length === 0) {
+    // Cobalt-style response: status "picker" carries multiple selectable items
+    if (resultObj.status === 'picker' && Array.isArray(resultObj.picker)) {
+      resultObj.picker.forEach((item: any, idx: number) => {
+        if (item?.url) {
+          const isAudio = item.type === 'audio';
+          options.push({
+            id: `hf-pick-${idx}`,
+            quality: isAudio ? 'Audio Track' : `MP4 Video ${idx + 1}`,
+            format: isAudio ? 'm4a' : 'mp4',
+            kind: isAudio ? 'audio' : 'video',
+            url: item.url,
+          });
+        }
+      });
+    }
+
+    // Gradio-style response: explicit formats array
+    if (options.length === 0 && Array.isArray(resultObj.formats) && resultObj.formats.length > 0) {
+      resultObj.formats.slice(0, 3).forEach((fmt: any, idx: number) => {
+        if (fmt.url) {
+          options.push({
+            id: `hf-fmt-${idx}`,
+            quality: fmt.quality || 'MP4 Video',
+            format: 'mp4',
+            kind: 'video',
+            url: fmt.url,
+          });
+        }
+      });
+    }
+
+    // Last resort: a single top-level URL
+    if (options.length === 0 && resultObj.url) {
       options.push({
         id: 'hf-best',
         quality: 'HD Original',
@@ -444,6 +524,10 @@ async function extractViaExternalFallback(
         kind: 'video',
         url: resultObj.url,
       });
+    }
+
+    if (options.length === 0) {
+      return null;
     }
 
     const detected: SupportedPlatform = /linkedin\.com/i.test(url)
