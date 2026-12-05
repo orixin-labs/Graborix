@@ -17,6 +17,9 @@ const USER_AGENT =
 const THREADS_MOBILE_UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
 
+const THREADS_IPHONE_UA =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
+
 const THREADS_CRAWLER_UA =
   'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)';
 
@@ -104,6 +107,15 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     if ((!result || result.options.length === 0) && context.env.COBALT_FALLBACK_URL) {
       debug.cobaltStatus = 'running';
       result = await extractViaExternalFallback(fallbackUrl, context.env.COBALT_FALLBACK_URL);
+
+      // Vector 3 retry: if the threads.net URL came back empty, try the threads.com mirror once
+      if ((!result || result.options.length === 0) && platform === 'threads') {
+        const threadsComUrl = fallbackUrl.replace(/threads\.net/i, 'threads.com');
+        if (threadsComUrl !== fallbackUrl) {
+          result = await extractViaExternalFallback(threadsComUrl, context.env.COBALT_FALLBACK_URL);
+        }
+      }
+
       debug.cobaltStatus = result && result.options.length > 0 ? 'ok' : 'empty';
     }
 
@@ -440,20 +452,35 @@ async function extractThreads(url: string): Promise<ExtractionResponse | null> {
       .split('?')[0]
       .replace(/\/$/, '');
 
-    // Step B (primary): parse the /embed and post HTML for video_versions (supports carousels)
-    const endpoints = [`${normalized}/embed`, normalized];
-    const userAgents = [THREADS_MOBILE_UA, THREADS_CRAWLER_UA];
+    const postMatch = normalized.match(/threads\.net\/@([^/]+)\/post\/([\w-]+)/i);
+    const user = postMatch?.[1];
+    const shortcode = postMatch?.[2];
+
+    // Vector 1: Embed HTML (mobile/crawler headers) + raw post HTML
+    const endpoints: string[] = [];
+    if (user && shortcode) {
+      endpoints.push(`https://www.threads.net/@${user}/post/${shortcode}/embed`);
+    }
+    endpoints.push(`${normalized}/embed`, normalized);
+
+    const headerSets = [
+      { 'User-Agent': THREADS_IPHONE_UA, Accept: 'text/html,application/xhtml+xml' },
+      {
+        'User-Agent': THREADS_MOBILE_UA,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      },
+      {
+        'User-Agent': THREADS_CRAWLER_UA,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      },
+    ];
 
     let lastHtml = '';
     for (const endpoint of endpoints) {
-      for (const ua of userAgents) {
+      for (const headers of headerSets) {
         try {
           const res = await fetch(endpoint, {
-            headers: {
-              'User-Agent': ua,
-              Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-              'Accept-Language': 'en-US,en;q=0.9',
-            },
+            headers: { ...headers, 'Accept-Language': 'en-US,en;q=0.9' },
           });
           if (!res.ok) continue;
 
@@ -468,10 +495,13 @@ async function extractThreads(url: string): Promise<ExtractionResponse | null> {
       }
     }
 
-    // Step B (secondary): query the public GraphQL endpoint when the HTML had no video_versions
-    const postId = extractThreadsPostId(lastHtml);
-    if (postId) {
-      const gql = await queryThreadsGraphQL(postId, normalized);
+    // Vector 2: Convert shortcode -> numeric media_id (no HTML scraping needed), then GraphQL
+    let mediaId = shortcode ? threadsShortcodeToMediaId(shortcode) : null;
+    if (!mediaId) {
+      mediaId = extractThreadsPostId(lastHtml);
+    }
+    if (mediaId) {
+      const gql = await queryThreadsGraphQL(mediaId, normalized);
       if (gql) return gql;
     }
 
@@ -479,6 +509,23 @@ async function extractThreads(url: string): Promise<ExtractionResponse | null> {
   } catch {
     return null;
   }
+}
+
+/**
+ * Converts a Threads/Instagram shortcode (e.g. "DgiWnmwDcOo") into the numeric
+ * media id using the standard base64 alphabet. Avoids scraping post_id from blocked HTML.
+ */
+function threadsShortcodeToMediaId(shortcode: string): string | null {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  if (!shortcode) return null;
+
+  let mediaId = 0n;
+  for (const char of shortcode) {
+    const value = alphabet.indexOf(char);
+    if (value === -1) return null;
+    mediaId = mediaId * 64n + BigInt(value);
+  }
+  return mediaId.toString();
 }
 
 function buildThreadsResult(html: string, normalized: string): ExtractionResponse | null {
@@ -551,6 +598,9 @@ function extractThreadsVideoUrls(html: string): string[] {
     for (const m of source.matchAll(/"playable_url_quality_hd":"([^"]+)"/g)) push(m[1]);
     for (const m of source.matchAll(/"playable_url":"([^"]+)"/g)) push(m[1]);
     for (const m of source.matchAll(/"url":"(https:\\\/\\\/[^"]+\.mp4[^"]*)"/g)) push(m[1]);
+
+    // <video src="..."> tags
+    for (const m of source.matchAll(/<video[^>]+src=["']([^"']+)["']/gi)) push(m[1]);
   };
 
   // Explicitly parse <script type="application/json" data-sjs> blocks first
@@ -611,44 +661,47 @@ async function queryThreadsGraphQL(
     const lsd = lsdMatch?.[1];
     if (!lsd) return null;
 
-    // Public BarcelonaPostPageContentQuery doc_id (may rotate over time)
-    const docId = '7680512908088238';
     const variables = JSON.stringify({ postID: postId });
-    const body = new URLSearchParams({
-      lsd,
-      server_timestamps: 'true',
-      doc_id: docId,
-      variables,
-    }).toString();
 
+    // Primary + fallback doc_ids for the public post-page content query
+    const docIds = ['25460088156920903', '7448594591874178'];
     const endpoints = [
       'https://www.threads.net/api/graphql',
       'https://www.threads.com/api/graphql',
     ];
 
-    for (const endpoint of endpoints) {
-      try {
-        const gqlRes = await fetch(endpoint, {
-          method: 'POST',
-          headers: {
-            'User-Agent': THREADS_CRAWLER_UA,
-            'Content-Type': 'application/x-www-form-urlencoded',
-            Accept: '*/*',
-            'X-FB-LSD': lsd,
-            'X-IG-App-ID': '238260118697367',
-            'X-ASBD-ID': '129477',
-            Origin: 'https://www.threads.net',
-            Referer: normalized,
-          },
-          body,
-        });
-        if (!gqlRes.ok) continue;
+    for (const docId of docIds) {
+      const body = new URLSearchParams({
+        lsd,
+        server_timestamps: 'true',
+        doc_id: docId,
+        variables,
+      }).toString();
 
-        const gqlJson = (await gqlRes.json()) as any;
-        const built = buildThreadsResult(JSON.stringify(gqlJson), normalized);
-        if (built) return built;
-      } catch {
-        continue;
+      for (const endpoint of endpoints) {
+        try {
+          const gqlRes = await fetch(endpoint, {
+            method: 'POST',
+            headers: {
+              'User-Agent': THREADS_CRAWLER_UA,
+              'Content-Type': 'application/x-www-form-urlencoded',
+              Accept: '*/*',
+              'X-FB-LSD': lsd,
+              'X-IG-App-ID': '238260118697367',
+              'X-ASBD-ID': '129477',
+              Origin: 'https://www.threads.net',
+              Referer: normalized,
+            },
+            body,
+          });
+          if (!gqlRes.ok) continue;
+
+          const gqlJson = (await gqlRes.json()) as any;
+          const built = buildThreadsResult(JSON.stringify(gqlJson), normalized);
+          if (built) return built;
+        } catch {
+          continue;
+        }
       }
     }
 
