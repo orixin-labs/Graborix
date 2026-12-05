@@ -69,6 +69,14 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       fallbackUrl = canonicalVimeoUrl(cleanTargetUrl) || cleanTargetUrl;
     }
 
+    const debug: Record<string, unknown> = {
+      platform,
+      resolvedUrl: cleanTargetUrl,
+      fallbackUrl,
+      edgeStatus: 'idle',
+      cobaltStatus: context.env.COBALT_FALLBACK_URL ? 'skipped' : 'not-configured',
+    };
+
     let result: ExtractionResponse | null = null;
 
     // Attempt native edge extraction first. Any timeout or network error is swallowed
@@ -89,10 +97,14 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       result = null;
     }
 
+    debug.edgeStatus = result && result.options.length > 0 ? 'ok' : 'empty';
+
     // Fall back to the Hugging Face engine whenever native extraction failed, timed out,
     // returned a network error, or produced empty/login-walled HTML.
     if ((!result || result.options.length === 0) && context.env.COBALT_FALLBACK_URL) {
+      debug.cobaltStatus = 'running';
       result = await extractViaExternalFallback(fallbackUrl, context.env.COBALT_FALLBACK_URL);
+      debug.cobaltStatus = result && result.options.length > 0 ? 'ok' : 'empty';
     }
 
     if (!result || result.options.length === 0) {
@@ -100,6 +112,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
         {
           error:
             'Could not extract a downloadable video stream. Confirm the post is public and contains a video.',
+          debug,
         },
         422
       );
@@ -134,7 +147,13 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
 };
 
 async function resolveThreadsUrl(inputUrl: string): Promise<string> {
-  const normalizedInput = inputUrl.replace(/threads\.com/i, 'threads.net').split('?')[0];
+  const normalize = (u: string) =>
+    u
+      .replace(/threads\.com/i, 'threads.net')
+      .split('?')[0]
+      .replace(/\/$/, '');
+
+  const normalizedInput = normalize(inputUrl);
 
   try {
     const res = await fetch(inputUrl, {
@@ -146,23 +165,45 @@ async function resolveThreadsUrl(inputUrl: string): Promise<string> {
       },
     });
 
-    const resolved = (res.url || inputUrl)
-      .replace(/threads\.com/i, 'threads.net')
-      .split('?')[0]
-      .replace(/\/$/, '');
+    const candidates: string[] = [];
+    if (res.url) candidates.push(res.url);
+
+    // Some /share/ links answer with HTML meta-refresh or og:url instead of an HTTP redirect
+    try {
+      const html = await res.text();
+
+      const refreshTag = html.match(/<meta[^>]+http-equiv=["']refresh["'][^>]*>/i);
+      if (refreshTag?.[0]) {
+        const urlInTag = refreshTag[0].match(/url=([^"'\s>]+)/i);
+        if (urlInTag?.[1]) candidates.push(urlInTag[1]);
+      }
+
+      const canonical =
+        html.match(/<meta[^>]+property=["']og:url["'][^>]+content=["']([^"']+)["']/i) ||
+        html.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["']/i);
+      if (canonical?.[1]) candidates.push(canonical[1]);
+    } catch {
+      // Ignore body-read failures and fall back to res.url
+    }
 
     // Prefer a canonical .../post/... URL over the raw /share/ short link
-    if (resolved && /threads\.net\/@[^/]+\/post\//i.test(resolved)) {
-      return resolved;
+    for (const candidate of candidates) {
+      const normalized = normalize(decodeHtmlAndUnicode(candidate));
+      if (normalized && /threads\.net\/@[^/]+\/post\//i.test(normalized)) {
+        return normalized;
+      }
     }
-    if (resolved && !/\/share\//i.test(resolved)) {
-      return resolved;
+    for (const candidate of candidates) {
+      const normalized = normalize(decodeHtmlAndUnicode(candidate));
+      if (normalized && !/\/share\//i.test(normalized)) {
+        return normalized;
+      }
     }
   } catch {
     // Fall through to the normalized input
   }
 
-  return normalizedInput.replace(/\/$/, '');
+  return normalizedInput;
 }
 
 function canonicalVimeoUrl(url: string): string | null {
@@ -172,6 +213,12 @@ function canonicalVimeoUrl(url: string): string | null {
   return idMatch ? `https://vimeo.com/${idMatch[1]}` : null;
 }
 
+interface VimeoMeta {
+  iframeSrc?: string;
+  title?: string;
+  thumbnail?: string;
+}
+
 async function extractVimeo(url: string): Promise<ExtractionResponse | null> {
   const idMatch = url.match(
     /(?:player\.)?vimeo\.com\/(?:video\/|manage\/videos\/|channels\/[^/]+\/)?(\d+)/i
@@ -179,20 +226,52 @@ async function extractVimeo(url: string): Promise<ExtractionResponse | null> {
   if (!idMatch) return null;
   const videoId = idMatch[1];
 
-  // 1. Richest source: the player page embeds window.playerConfig
-  const fromPlayer = await extractVimeoFromPlayerPage(videoId);
+  // 0. oEmbed yields the exact player iframe src (preserves any ?h= privacy hash) + metadata
+  const oembed = await fetchVimeoOembed(videoId);
+
+  // 1. Richest source: the player page embeds window.playerConfig / var config
+  const fromPlayer = await extractVimeoFromPlayerPage(videoId, oembed);
   if (fromPlayer) return fromPlayer;
 
   // 2. Fallback: the /config JSON endpoint (a signed config_url is preferred)
-  const fromConfig = await extractVimeoFromConfig(videoId);
+  const fromConfig = await extractVimeoFromConfig(videoId, oembed);
   if (fromConfig) return fromConfig;
 
   return null;
 }
 
-async function extractVimeoFromPlayerPage(videoId: string): Promise<ExtractionResponse | null> {
+async function fetchVimeoOembed(videoId: string): Promise<VimeoMeta | null> {
   try {
-    const res = await fetch(`https://player.vimeo.com/video/${videoId}`, {
+    const res = await fetch(
+      `https://vimeo.com/api/oembed.json?url=https%3A%2F%2Fvimeo.com%2F${videoId}`,
+      {
+        headers: {
+          'User-Agent': USER_AGENT,
+          Accept: 'application/json',
+        },
+      }
+    );
+    if (!res.ok) return null;
+
+    const data = (await res.json()) as any;
+    return {
+      iframeSrc: data?.iframe_url || undefined,
+      title: data?.title || undefined,
+      thumbnail: data?.thumbnail_url || undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function extractVimeoFromPlayerPage(
+  videoId: string,
+  oembed?: VimeoMeta | null
+): Promise<ExtractionResponse | null> {
+  const playerUrl = oembed?.iframeSrc || `https://player.vimeo.com/video/${videoId}`;
+
+  try {
+    const res = await fetch(playerUrl, {
       headers: {
         'User-Agent': USER_AGENT,
         Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
@@ -205,13 +284,16 @@ async function extractVimeoFromPlayerPage(videoId: string): Promise<ExtractionRe
     const configJson = extractPlayerConfigJson(html);
     if (!configJson) return null;
 
-    return buildVimeoResult(configJson);
+    return buildVimeoResult(configJson, oembed);
   } catch {
     return null;
   }
 }
 
-async function extractVimeoFromConfig(videoId: string): Promise<ExtractionResponse | null> {
+async function extractVimeoFromConfig(
+  videoId: string,
+  oembed?: VimeoMeta | null
+): Promise<ExtractionResponse | null> {
   // Direct player config is always attempted; a signed config_url from the page is preferred.
   const candidateConfigUrls = [`https://player.vimeo.com/video/${videoId}/config`];
 
@@ -249,7 +331,7 @@ async function extractVimeoFromConfig(videoId: string): Promise<ExtractionRespon
       if (!configRes.ok) continue;
 
       const data = (await configRes.json()) as any;
-      const built = buildVimeoResult(data);
+      const built = buildVimeoResult(data, oembed);
       if (built) return built;
     } catch {
       continue;
@@ -260,16 +342,23 @@ async function extractVimeoFromConfig(videoId: string): Promise<ExtractionRespon
 }
 
 function extractPlayerConfigJson(html: string): any | null {
-  const match = html.match(/window\.playerConfig\s*=\s*(\{[\s\S]*?\});/);
-  if (!match?.[1]) return null;
-  try {
-    return JSON.parse(match[1]);
-  } catch {
-    return null;
+  const patterns = [
+    /window\.playerConfig\s*=\s*(\{[\s\S]*?\});/,
+    /var\s+config\s*=\s*(\{[\s\S]*?\});/,
+  ];
+  for (const pattern of patterns) {
+    const match = html.match(pattern);
+    if (!match?.[1]) continue;
+    try {
+      return JSON.parse(match[1]);
+    } catch {
+      continue;
+    }
   }
+  return null;
 }
 
-function buildVimeoResult(data: any): ExtractionResponse | null {
+function buildVimeoResult(data: any, meta?: VimeoMeta | null): ExtractionResponse | null {
   const files = data?.request?.files || {};
   const progressive: any[] = Array.isArray(files.progressive) ? files.progressive : [];
   const options: MediaOption[] = [];
@@ -304,11 +393,33 @@ function buildVimeoResult(data: any): ExtractionResponse | null {
     });
   }
 
+  // Scan the serialized config for progressive_redirect/playback/.../rendition/... URLs
+  if (options.length === 0) {
+    const serialized = JSON.stringify(data);
+    const seen = new Set<string>();
+    const redirectRegex = /https?:\/\/[^"'\\\s]*progressive_redirect\/playback\/[^"'\\\s]+/g;
+    let redirectMatch: RegExpExecArray | null;
+    while ((redirectMatch = redirectRegex.exec(serialized)) !== null) {
+      const redirectUrl = redirectMatch[0];
+      if (!seen.has(redirectUrl)) {
+        seen.add(redirectUrl);
+        options.push({
+          id: `vimeo-rendition-${options.length}`,
+          quality: 'HD Original',
+          format: 'mp4',
+          kind: 'video',
+          url: redirectUrl,
+        });
+      }
+    }
+  }
+
   if (options.length === 0) return null;
 
-  const title = data?.video?.title || 'Vimeo Video';
+  const title = data?.video?.title || meta?.title || 'Vimeo Video';
   const author = data?.video?.owner?.name;
-  const thumbnail = data?.video?.thumbs?.['640'] || data?.video?.thumbs?.base;
+  const thumbnail =
+    data?.video?.thumbs?.['640'] || data?.video?.thumbs?.base || meta?.thumbnail;
 
   return {
     platform: 'vimeo',
@@ -423,35 +534,50 @@ function extractThreadsVideoUrls(html: string): string[] {
     }
   };
 
-  // Collect every "video_versions":[ ... ] group so multi-video carousels are preserved
-  const arrayRegex = /"video_versions":\[(.*?)\]/g;
-  let arrayMatch: RegExpExecArray | null;
-  while ((arrayMatch = arrayRegex.exec(html)) !== null) {
-    const urlRegex = /"url":"([^"]+)"/g;
-    let urlMatch: RegExpExecArray | null;
-    while ((urlMatch = urlRegex.exec(arrayMatch[1])) !== null) {
-      push(urlMatch[1]);
+  const collect = (source: string) => {
+    // Collect every "video_versions":[ ... ] group so multi-video carousels are preserved
+    const arrayRegex = /"video_versions":\[(.*?)\]/g;
+    let arrayMatch: RegExpExecArray | null;
+    while ((arrayMatch = arrayRegex.exec(source)) !== null) {
+      const urlRegex = /"url":"([^"]+)"/g;
+      let urlMatch: RegExpExecArray | null;
+      while ((urlMatch = urlRegex.exec(arrayMatch[1])) !== null) {
+        push(urlMatch[1]);
+      }
+    }
+
+    // Direct keys used by Threads payloads
+    for (const m of source.matchAll(/"video_url":"([^"]+)"/g)) push(m[1]);
+    for (const m of source.matchAll(/"playable_url_quality_hd":"([^"]+)"/g)) push(m[1]);
+    for (const m of source.matchAll(/"playable_url":"([^"]+)"/g)) push(m[1]);
+    for (const m of source.matchAll(/"url":"(https:\\\/\\\/[^"]+\.mp4[^"]*)"/g)) push(m[1]);
+  };
+
+  // Explicitly parse <script type="application/json" data-sjs> blocks first
+  const scriptRegex = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+  let scriptMatch: RegExpExecArray | null;
+  while ((scriptMatch = scriptRegex.exec(html)) !== null) {
+    const attrs = scriptMatch[1] || '';
+    if (/type=["']application\/json["']/i.test(attrs) && /data-sjs/i.test(attrs)) {
+      collect(scriptMatch[2] || '');
     }
   }
 
+  // Fall back to scanning the whole HTML when the data-sjs blocks yielded nothing
   if (urls.length === 0) {
-    const fallbackCandidates = [
-      ...html.matchAll(/"playable_url_quality_hd":"([^"]+)"/g),
-      ...html.matchAll(/"playable_url":"([^"]+)"/g),
-      ...html.matchAll(/"url":"(https:\\\/\\\/[^"]+\.mp4[^"]*)"/g),
-    ];
-    for (const m of fallbackCandidates) push(m[1]);
+    collect(html);
+  }
 
-    if (urls.length === 0) {
-      const ogVideo =
-        html.match(
-          /<meta[^>]+property=["']og:video:secure_url["'][^>]+content=["']([^"']+)["']/i
-        ) ||
-        html.match(
-          /<meta[^>]+property=["']og:video["'][^>]+content=["']([^"']+)["']/i
-        );
-      if (ogVideo?.[1]) push(ogVideo[1]);
-    }
+  // og:video last resort
+  if (urls.length === 0) {
+    const ogVideo =
+      html.match(
+        /<meta[^>]+property=["']og:video:secure_url["'][^>]+content=["']([^"']+)["']/i
+      ) ||
+      html.match(
+        /<meta[^>]+property=["']og:video["'][^>]+content=["']([^"']+)["']/i
+      );
+    if (ogVideo?.[1]) push(ogVideo[1]);
   }
 
   return urls;
@@ -488,27 +614,43 @@ async function queryThreadsGraphQL(
     // Public BarcelonaPostPageContentQuery doc_id (may rotate over time)
     const docId = '7680512908088238';
     const variables = JSON.stringify({ postID: postId });
+    const body = new URLSearchParams({
+      lsd,
+      server_timestamps: 'true',
+      doc_id: docId,
+      variables,
+    }).toString();
 
-    const gqlRes = await fetch('https://www.threads.net/api/graphql', {
-      method: 'POST',
-      headers: {
-        'User-Agent': THREADS_CRAWLER_UA,
-        'Content-Type': 'application/x-www-form-urlencoded',
-        Accept: '*/*',
-        'X-FB-LSD': lsd,
-      },
-      body: new URLSearchParams({
-        lsd,
-        server_timestamps: 'true',
-        doc_id: docId,
-        variables,
-      }).toString(),
-    });
-    if (!gqlRes.ok) return null;
+    const endpoints = [
+      'https://www.threads.net/api/graphql',
+      'https://www.threads.com/api/graphql',
+    ];
 
-    const gqlJson = (await gqlRes.json()) as any;
-    const built = buildThreadsResult(JSON.stringify(gqlJson), normalized);
-    if (built) return built;
+    for (const endpoint of endpoints) {
+      try {
+        const gqlRes = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'User-Agent': THREADS_CRAWLER_UA,
+            'Content-Type': 'application/x-www-form-urlencoded',
+            Accept: '*/*',
+            'X-FB-LSD': lsd,
+            'X-IG-App-ID': '238260118697367',
+            'X-ASBD-ID': '129477',
+            Origin: 'https://www.threads.net',
+            Referer: normalized,
+          },
+          body,
+        });
+        if (!gqlRes.ok) continue;
+
+        const gqlJson = (await gqlRes.json()) as any;
+        const built = buildThreadsResult(JSON.stringify(gqlJson), normalized);
+        if (built) return built;
+      } catch {
+        continue;
+      }
+    }
 
     return null;
   } catch {
