@@ -80,6 +80,8 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       cobaltStatus: context.env.COBALT_FALLBACK_URL ? 'skipped' : 'not-configured',
     };
 
+    const edgeDebug: EdgeDebug = {};
+
     let result: ExtractionResponse | null = null;
 
     // Attempt native edge extraction first. Any timeout or network error is swallowed
@@ -88,7 +90,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       if (platform === 'linkedin') {
         result = await extractLinkedInPost(cleanTargetUrl);
       } else if (platform === 'vimeo') {
-        result = await extractVimeo(cleanTargetUrl);
+        result = await extractVimeo(cleanTargetUrl, edgeDebug);
       } else if (platform === 'x') {
         result = await extractX(cleanTargetUrl);
       } else if (platform === 'threads') {
@@ -100,7 +102,11 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       result = null;
     }
 
-    debug.edgeStatus = result && result.options.length > 0 ? 'ok' : 'empty';
+    debug.edgeStatus = edgeDebug.vimeo
+      ? edgeDebug.vimeo
+      : result && result.options.length > 0
+        ? 'ok'
+        : 'empty';
 
     // Fall back to the Hugging Face engine whenever native extraction failed, timed out,
     // returned a network error, or produced empty/login-walled HTML.
@@ -140,7 +146,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
 
     // Route thumbnails through our proxy if hosted on Meta CDNs to avoid CORP blocking
     if (result.thumbnail && shouldProxyThumbnail(result.thumbnail)) {
-      result.thumbnail = `/api/stream?mode=thumb&url=${encodeURIComponent(result.thumbnail)}`;
+      result.thumbnail = `/api/stream?url=${encodeURIComponent(result.thumbnail)}&inline=1`;
     }
 
     const response = jsonResponse(result, 200, {
@@ -231,7 +237,16 @@ interface VimeoMeta {
   thumbnail?: string;
 }
 
-async function extractVimeo(url: string): Promise<ExtractionResponse | null> {
+interface EdgeDebug {
+  oembedStatus?: number;
+  playerStatus?: number;
+  vimeo?: string;
+}
+
+async function extractVimeo(
+  url: string,
+  edgeDebug?: EdgeDebug
+): Promise<ExtractionResponse | null> {
   const idMatch = url.match(
     /(?:player\.)?vimeo\.com\/(?:video\/|manage\/videos\/|channels\/[^/]+\/)?(\d+)/i
   );
@@ -239,20 +254,27 @@ async function extractVimeo(url: string): Promise<ExtractionResponse | null> {
   const videoId = idMatch[1];
 
   // 0. oEmbed yields the exact player iframe src (preserves any ?h= privacy hash) + metadata
-  const oembed = await fetchVimeoOembed(videoId);
+  const oembed = await fetchVimeoOembed(videoId, edgeDebug);
 
   // 1. Richest source: the player page embeds window.playerConfig / var config
-  const fromPlayer = await extractVimeoFromPlayerPage(videoId, oembed);
+  const fromPlayer = await extractVimeoFromPlayerPage(videoId, oembed, edgeDebug);
   if (fromPlayer) return fromPlayer;
 
   // 2. Fallback: the /config JSON endpoint (a signed config_url is preferred)
   const fromConfig = await extractVimeoFromConfig(videoId, oembed);
   if (fromConfig) return fromConfig;
 
+  if (edgeDebug) {
+    edgeDebug.vimeo = `oembed:${edgeDebug.oembedStatus ?? 'n/a'},player:${edgeDebug.playerStatus ?? 'n/a'}`;
+  }
+
   return null;
 }
 
-async function fetchVimeoOembed(videoId: string): Promise<VimeoMeta | null> {
+async function fetchVimeoOembed(
+  videoId: string,
+  edgeDebug?: EdgeDebug
+): Promise<VimeoMeta | null> {
   try {
     const res = await fetch(
       `https://vimeo.com/api/oembed.json?url=https%3A%2F%2Fvimeo.com%2F${videoId}`,
@@ -263,6 +285,7 @@ async function fetchVimeoOembed(videoId: string): Promise<VimeoMeta | null> {
         },
       }
     );
+    if (edgeDebug) edgeDebug.oembedStatus = res.status;
     if (!res.ok) return null;
 
     const data = (await res.json()) as any;
@@ -278,7 +301,8 @@ async function fetchVimeoOembed(videoId: string): Promise<VimeoMeta | null> {
 
 async function extractVimeoFromPlayerPage(
   videoId: string,
-  oembed?: VimeoMeta | null
+  oembed?: VimeoMeta | null,
+  edgeDebug?: EdgeDebug
 ): Promise<ExtractionResponse | null> {
   const playerUrl = oembed?.iframeSrc || `https://player.vimeo.com/video/${videoId}`;
 
@@ -290,6 +314,7 @@ async function extractVimeoFromPlayerPage(
         Referer: 'https://vimeo.com/',
       },
     });
+    if (edgeDebug) edgeDebug.playerStatus = res.status;
     if (!res.ok) return null;
 
     const html = await res.text();
@@ -589,11 +614,15 @@ function threadsShortcodeToMediaId(shortcode: string): string | null {
   return mediaId.toString();
 }
 
-function buildThreadsResult(html: string, normalized: string): ExtractionResponse | null {
+function buildThreadsResult(
+  html: string,
+  normalized: string,
+  thumbnailOverride?: string | null
+): ExtractionResponse | null {
   const videoUrls = extractThreadsVideoUrls(html);
   if (videoUrls.length === 0) return null;
 
-  const thumbMatch = extractThreadsThumbnail(html);
+  const thumbMatch = thumbnailOverride || extractThreadsThumbnail(html);
   const captionMatch =
     html.match(/"caption":\{"text":"([^"]+)"/) ||
     html.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)["']/i);
@@ -625,6 +654,36 @@ function buildThreadsResult(html: string, normalized: string): ExtractionRespons
     thumbnail: thumbMatch || undefined,
     options,
   };
+}
+
+function findThreadsMediaNode(node: any): any | null {
+  if (!node || typeof node !== 'object') return null;
+
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const found = findThreadsMediaNode(item);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  if (node.video_versions || node.image_versions2 || node.carousel_media) {
+    return node;
+  }
+
+  for (const key of Object.keys(node)) {
+    const found = findThreadsMediaNode(node[key]);
+    if (found) return found;
+  }
+  return null;
+}
+
+function extractThreadsThumbnailFromMedia(media: any): string | null {
+  const url =
+    media?.image_versions2?.candidates?.[0]?.url ||
+    media?.carousel_media?.[0]?.image_versions2?.candidates?.[0]?.url ||
+    null;
+  return url ? decodeHtmlAndUnicode(url) : null;
 }
 
 function extractThreadsThumbnail(html: string): string | null {
@@ -776,7 +835,13 @@ async function queryThreadsGraphQL(
           if (!gqlRes.ok) continue;
 
           const gqlJson = (await gqlRes.json()) as any;
-          const built = buildThreadsResult(JSON.stringify(gqlJson), normalized);
+          const mediaNode = findThreadsMediaNode(gqlJson);
+          const structuredThumb = extractThreadsThumbnailFromMedia(mediaNode);
+          const built = buildThreadsResult(
+            JSON.stringify(gqlJson),
+            normalized,
+            structuredThumb
+          );
           if (built) return built;
         } catch {
           continue;
