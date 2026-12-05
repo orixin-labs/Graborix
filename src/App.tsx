@@ -494,16 +494,17 @@ export default function App() {
         {/* Hero & Elevated Extractor Workspace */}
         <section
           id="tool"
-          className="max-w-4xl mx-auto px-4 sm:px-6 pt-3 sm:pt-5 md:pt-8 pb-8 space-y-6"
+          className="max-w-4xl mx-auto px-4 sm:px-6 pt-3 sm:pt-5 md:pt-8 pb-8 space-y-4"
         >
           <div className="text-center space-y-3 max-w-2xl mx-auto">
-            <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold tracking-tight">
-              <span style={{ color: 'var(--accent-primary)' }}>Download Videos</span>
-              <span> from Social Media</span>
+            <h1 className="text-[22px] sm:text-2xl md:text-3xl font-bold tracking-tight leading-tight sm:whitespace-nowrap">
+              <span className="text-primary" style={{ color: 'var(--accent-primary)' }}>Download Videos</span>
+              <br className="sm:hidden" />{" "}
+              <span>Across Social Media</span>
             </h1>
 
             <p
-              className="text-sm sm:text-base text-muted-foreground max-w-xl mx-auto"
+              className="text-xs sm:text-sm md:text-base text-muted-foreground max-w-xl mx-auto"
               style={{ color: 'var(--text-secondary)' }}
             >
               Paste any public link from Facebook, Instagram, Threads, X, or LinkedIn to save HD videos fast.
@@ -530,9 +531,9 @@ export default function App() {
               style={{ backgroundColor: 'var(--bg-surface)' }}
             >
               {/* Mode Tabs & Quick Paste */}
-              <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center justify-between gap-1.5 sm:gap-2 flex-nowrap w-full">
                 <div
-                  className="inline-flex rounded-xl p-1 border"
+                  className="inline-flex items-center rounded-xl p-0.5 sm:p-1 border shrink-0"
                   style={{
                     borderColor: 'var(--border-subtle)',
                     backgroundColor: 'var(--bg-well)',
@@ -544,7 +545,7 @@ export default function App() {
                       setMode('single');
                       setError(null);
                     }}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs md:text-sm font-semibold whitespace-nowrap transition-all cursor-pointer ${
                       mode === 'single' ? SHADOW_SM : ''
                     }`}
                     style={{
@@ -552,7 +553,7 @@ export default function App() {
                       color: mode === 'single' ? 'var(--text-primary)' : 'var(--text-muted)',
                     }}
                   >
-                    <Link2 className="w-3.5 h-3.5"/>
+                    <Link2 className="w-3.5 h-3.5 sm:w-4 sm:h-4"/>
                     <span>Single Link</span>
                   </button>
                   <button
@@ -561,7 +562,7 @@ export default function App() {
                       setMode('batch');
                       setError(null);
                     }}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs md:text-sm font-semibold whitespace-nowrap transition-all cursor-pointer ${
                       mode === 'batch' ? SHADOW_SM : ''
                     }`}
                     style={{
@@ -569,7 +570,7 @@ export default function App() {
                       color: mode === 'batch' ? 'var(--text-primary)' : 'var(--text-muted)',
                     }}
                   >
-                    <Layers className="w-3.5 h-3.5"/>
+                    <Layers className="w-3.5 h-3.5 sm:w-4 sm:h-4"/>
                     <span>Batch Queue</span>
                   </button>
                 </div>
@@ -578,13 +579,13 @@ export default function App() {
                   type="button"
                   onClick={handleQuickPaste}
                   disabled={loading || batchRunning}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-opacity cursor-pointer disabled:opacity-50 ${SHADOW_SM}`}
+                  className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs md:text-sm font-semibold whitespace-nowrap transition-opacity cursor-pointer disabled:opacity-50 ${SHADOW_SM}`}
                   style={{
                     backgroundColor: 'var(--bg-surface)',
                     color: 'var(--accent-ink)',
                   }}
                 >
-                  <ClipboardPaste className="w-3.5 h-3.5"/>
+                  <ClipboardPaste className="w-3.5 h-3.5 sm:w-4 sm:h-4"/>
                   <span>{mode === 'single' ? 'Paste & Grab' : 'Paste Link'}</span>
                 </button>
               </div>
@@ -740,7 +741,7 @@ export default function App() {
               )}
             </div>
 
-            <p className="mt-3 text-center text-xs sm:text-sm text-slate-500 leading-relaxed">
+            <p className="mt-2.5 text-center text-xs sm:text-sm text-slate-500 leading-relaxed">
               <span className="block">Media streams directly from source CDNs to your device.</span>
               <span className="block">Your download log stays only in your browser.</span>
             </p>
@@ -973,7 +974,7 @@ export default function App() {
           )}
 
           {/* 5-Item Platform Showcase Grid (Official Logos, Exact Order) */}
-          <div className="max-w-2xl mx-auto pt-2">
+          <div className="max-w-2xl mx-auto mb-2">
             <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5">
               {PLATFORM_CARDS.map((item) => {
                 const isSelected = parsed.platform === item.id;
@@ -987,15 +988,17 @@ export default function App() {
                       document.getElementById('tool')?.scrollIntoView({ behavior: 'smooth' });
                       inputRef.current?.focus();
                     }}
-                    className={`aspect-square min-w-0 cursor-pointer flex flex-col items-center justify-center gap-1 sm:gap-1.5 p-1.5 sm:p-2 rounded-xl sm:rounded-2xl border-0 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/35 shadow-[0px_2px_3px_-1px_rgba(0,0,0,0.1),0px_1px_0px_0px_rgba(25,28,33,0.02),0px_0px_0px_1px_rgba(25,28,33,0.08)] hover:-translate-y-0.5 hover:shadow-[0px_0px_0px_1px_rgba(0,0,0,0.06),0px_1px_1px_-0.5px_rgba(0,0,0,0.06),0px_3px_3px_-1.5px_rgba(0,0,0,0.06),0px_6px_6px_-3px_rgba(0,0,0,0.06),0px_12px_12px_-6px_rgba(0,0,0,0.06),0px_24px_24px_-12px_rgba(0,0,0,0.06)] active:scale-[0.98] transition-all ${
+                    className={`min-w-0 cursor-pointer flex flex-col items-center justify-center py-2 px-1 sm:py-2.5 sm:px-2 gap-1.5 rounded-xl border-0 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/35 shadow-[0px_2px_3px_-1px_rgba(0,0,0,0.1),0px_1px_0px_0px_rgba(25,28,33,0.02),0px_0px_0px_1px_rgba(25,28,33,0.08)] hover:-translate-y-0.5 hover:shadow-[0px_0px_0px_1px_rgba(0,0,0,0.06),0px_1px_1px_-0.5px_rgba(0,0,0,0.06),0px_3px_3px_-1.5px_rgba(0,0,0,0.06),0px_6px_6px_-3px_rgba(0,0,0,0.06),0px_12px_12px_-6px_rgba(0,0,0,0.06),0px_24px_24px_-12px_rgba(0,0,0,0.06)] active:scale-[0.98] transition-all ${
                       isSelected ? 'bg-sky-50/70 ring-1 ring-sky-500/40' : 'bg-white'
                     }`}
                   >
-                    <PlatformLogo
-                      platform={item.id}
-                      className="w-5 h-5 sm:w-7 sm:h-7 md:w-8 md:h-8 shrink-0"
-                    />
-                    <span className="text-[10px] sm:text-xs font-medium text-slate-700 leading-tight truncate max-w-full">
+                    <span className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center shrink-0">
+                      <PlatformLogo
+                        platform={item.id}
+                        className="w-5 h-5 sm:w-6 sm:h-6 shrink-0"
+                      />
+                    </span>
+                    <span className="text-[10.5px] sm:text-xs font-medium text-slate-700 leading-none tracking-tight truncate max-w-full">
                       {item.shortLabel}
                     </span>
                   </button>
