@@ -55,29 +55,25 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
 
     let result: ExtractionResponse | null = null;
 
-    if (platform === 'linkedin') {
-      result = await extractLinkedInPost(cleanTargetUrl);
-      if (!result || result.options.length === 0) {
-        result = await extractViaExternalFallback(cleanTargetUrl, context.env.COBALT_FALLBACK_URL);
+    // Attempt native edge extraction first. Any timeout or network error is swallowed
+    // so the Hugging Face fallback below can take over.
+    try {
+      if (platform === 'linkedin') {
+        result = await extractLinkedInPost(cleanTargetUrl);
+      } else if (platform === 'vimeo') {
+        result = await extractVimeo(cleanTargetUrl);
+      } else if (platform === 'x') {
+        result = await extractX(cleanTargetUrl);
+      } else if (platform === 'facebook' || platform === 'instagram' || platform === 'threads') {
+        result = await extractMetaMedia(cleanTargetUrl, platform);
       }
-    } else if (platform === 'vimeo') {
-      result = await extractVimeo(cleanTargetUrl);
-    } else if (platform === 'x') {
-      result = await extractX(cleanTargetUrl);
-    } else if (platform === 'facebook' || platform === 'instagram' || platform === 'threads') {
-      result = await extractMetaMedia(cleanTargetUrl, platform);
+    } catch {
+      result = null;
     }
 
-    // Fall back to the Hugging Face extraction engine if the native path failed
-    if (
-      (platform === 'facebook' ||
-        platform === 'instagram' ||
-        platform === 'threads' ||
-        platform === 'linkedin' ||
-        platform === 'vimeo') &&
-      (!result || result.options.length === 0) &&
-      context.env.COBALT_FALLBACK_URL
-    ) {
+    // Fall back to the Hugging Face engine whenever native extraction failed, timed out,
+    // returned a network error, or produced empty/login-walled HTML.
+    if ((!result || result.options.length === 0) && context.env.COBALT_FALLBACK_URL) {
       result = await extractViaExternalFallback(cleanTargetUrl, context.env.COBALT_FALLBACK_URL);
     }
 
@@ -271,6 +267,7 @@ async function extractViaExternalFallback(
         Accept: 'application/json',
       },
       body: JSON.stringify({ data: [url] }),
+      signal: AbortSignal.timeout(25000),
     });
 
     if (!callRes.ok) return null;
@@ -281,6 +278,7 @@ async function extractViaExternalFallback(
       `${baseUrl}/gradio_api/call/extract/${callJson.event_id}`,
       {
         headers: { Accept: 'text/event-stream' },
+        signal: AbortSignal.timeout(25000),
       }
     );
 

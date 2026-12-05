@@ -17,7 +17,7 @@ const CORS_HEADERS: Record<string, string> = {
 function buildContext(
   request: Request,
   env: Env,
-  waitUntil: (promise: Promise<unknown>) => void,
+  ctx: ExecutionContext,
   functionPath: string
 ): any {
   return {
@@ -25,8 +25,9 @@ function buildContext(
     env,
     params: {},
     data: {},
-    waitUntil,
-    next: async () => new Response('Not found', { status: 404 }),
+    waitUntil: ctx.waitUntil.bind(ctx),
+    passThroughOnException: () => {},
+    next: () => env.ASSETS.fetch(request),
     functionPath,
   };
 }
@@ -46,7 +47,7 @@ export default {
     if (pathname === '/api/extract') {
       if (request.method === 'OPTIONS') return preflight();
       if (request.method === 'POST') {
-        return onExtractPost(buildContext(request, env, ctx.waitUntil, '/api/extract'));
+        return onExtractPost(buildContext(request, env, ctx, '/api/extract'));
       }
       return methodNotAllowed();
     }
@@ -54,10 +55,10 @@ export default {
     if (pathname === '/api/stats') {
       if (request.method === 'OPTIONS') return preflight();
       if (request.method === 'GET') {
-        return onStatsGet(buildContext(request, env, ctx.waitUntil, '/api/stats'));
+        return onStatsGet(buildContext(request, env, ctx, '/api/stats'));
       }
       if (request.method === 'POST') {
-        return onStatsPost(buildContext(request, env, ctx.waitUntil, '/api/stats'));
+        return onStatsPost(buildContext(request, env, ctx, '/api/stats'));
       }
       return methodNotAllowed();
     }
@@ -65,7 +66,7 @@ export default {
     if (pathname === '/api/stream') {
       if (request.method === 'OPTIONS') return preflight();
       if (request.method === 'GET') {
-        return onStreamGet(buildContext(request, env, ctx.waitUntil, '/api/stream'));
+        return onStreamGet(buildContext(request, env, ctx, '/api/stream'));
       }
       return methodNotAllowed();
     }
