@@ -72,8 +72,10 @@ const PLATFORM_LABELS: Record<SupportedPlatform, string> = {
   unknown: 'Link',
 };
 
+type ActivePlatform = Exclude<SupportedPlatform, 'unknown' | 'vimeo'>;
+
 const PLATFORM_CARDS: Array<{
-  id: Exclude<SupportedPlatform, 'unknown'>;
+  id: ActivePlatform;
   shortLabel: string;
 }> = [
   { id: 'facebook', shortLabel: 'Facebook' },
@@ -81,16 +83,14 @@ const PLATFORM_CARDS: Array<{
   { id: 'threads', shortLabel: 'Threads' },
   { id: 'x', shortLabel: 'X' },
   { id: 'linkedin', shortLabel: 'LinkedIn' },
-  { id: 'vimeo', shortLabel: 'Vimeo' },
 ];
 
-const PLATFORM_PLACEHOLDERS: Record<Exclude<SupportedPlatform, 'unknown'>, string> = {
+const PLATFORM_PLACEHOLDERS: Record<ActivePlatform, string> = {
   facebook: 'https://www.facebook.com/reel/...',
   instagram: 'https://www.instagram.com/reel/...',
   threads: 'https://www.threads.com/@user/post/...',
   x: 'https://x.com/user/status/...',
   linkedin: 'https://www.linkedin.com/posts/...',
-  vimeo: 'https://vimeo.com/123456789',
 };
 
 const DEFAULT_PLACEHOLDER =
@@ -100,7 +100,7 @@ const FAQ_ITEMS = [
   {
     question: 'Which platforms and formats does Graborix support?',
     answer:
-      'Graborix downloads MP4 videos and M4A audio tracks from public posts on Facebook, Instagram, Threads, X (Twitter), LinkedIn, and Vimeo, along with post captions and hashtags.',
+      'Graborix downloads HD MP4 videos from public posts on Facebook, Instagram, Threads, X (Twitter), and LinkedIn. As a handy extra, you can also copy post captions and hashtags when available.',
   },
   {
     question: 'Where are my downloaded files and history stored?',
@@ -120,7 +120,7 @@ const FAQ_ITEMS = [
   {
     question: 'How do I copy a video link from each platform?',
     answer:
-      'Open any public post on Facebook, Instagram, Threads, X (Twitter), LinkedIn, or Vimeo, tap the Share or three-dot menu icon, and choose Copy link. Then paste it into Graborix or tap Paste & Grab.',
+      'Open any public post on Facebook, Instagram, Threads, X (Twitter), or LinkedIn, tap the Share or three-dot menu icon, and choose Copy link. Then paste it into Graborix or tap Paste & Grab.',
   },
 ];
 
@@ -139,7 +139,7 @@ export default function App() {
   );
 
   const inputRef = useRef<HTMLInputElement>(null);
-  const [activePlatformHint, setActivePlatformHint] = useState<SupportedPlatform | 'unknown'>(
+  const [activePlatformHint, setActivePlatformHint] = useState<ActivePlatform | 'unknown'>(
     'unknown'
   );
 
@@ -276,7 +276,7 @@ export default function App() {
   const handleSingleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!parsed.isValid) {
-      setError('Paste a valid public link from Facebook, X, Instagram, Threads, LinkedIn, or Vimeo.');
+      setError('Paste a valid public link from Facebook, Instagram, Threads, X, or LinkedIn.');
       return;
     }
     await runSingleExtraction(parsed.normalizedUrl, parsed.platform);
@@ -497,12 +497,17 @@ export default function App() {
           className="max-w-4xl mx-auto px-4 sm:px-6 pt-3 sm:pt-5 md:pt-8 pb-8 space-y-6"
         >
           <div className="text-center space-y-3 max-w-2xl mx-auto">
-            <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight leading-[1.15]">
-              <span className="block">Paste a Social Post Link</span>
-              <span className="block mt-1" style={{ color: 'var(--accent-primary)' }}>
-                Download Video, Audio &amp; Captions Free
-              </span>
+            <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold tracking-tight">
+              <span style={{ color: 'var(--accent-primary)' }}>Download Videos</span>
+              <span> from Social Media</span>
             </h1>
+
+            <p
+              className="text-sm sm:text-base text-muted-foreground max-w-xl mx-auto"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              Paste any public link from Facebook, Instagram, Threads, X, or LinkedIn to save HD videos fast.
+            </p>
 
             <div className="pt-1">
               <span
@@ -967,9 +972,9 @@ export default function App() {
             </div>
           )}
 
-          {/* 6-Item Platform Showcase Grid (Official Logos, Exact Order) */}
+          {/* 5-Item Platform Showcase Grid (Official Logos, Exact Order) */}
           <div className="max-w-2xl mx-auto pt-2">
-            <div className="grid grid-cols-6 gap-1.5 sm:gap-2.5">
+            <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5">
               {PLATFORM_CARDS.map((item) => {
                 const isSelected = parsed.platform === item.id;
                 return (
@@ -1122,7 +1127,7 @@ export default function App() {
               </div>
               <h3 className="text-base font-bold">Paste or Share a Link</h3>
               <p className="text-xs sm:text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                Copy any public post URL from Facebook, Instagram, Threads, X, LinkedIn, or Vimeo, or share directly from your phone.
+                Copy any public post URL from Facebook, Instagram, Threads, X, or LinkedIn, or share directly from your phone.
               </p>
             </div>
 

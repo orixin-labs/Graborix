@@ -1,29 +1,27 @@
 # Graborix
 
-> Graborix (https://graborix.orixinlabs.com) is a free web tool by Orixin Labs that downloads videos, audio tracks, and captions directly from Facebook, Instagram, Threads, X, LinkedIn, and Vimeo with no ads and no sign-up.
+> Free browser-based social media video downloader by Orixin Labs. Paste a public post link from Facebook, Instagram, Threads, X (Twitter), or LinkedIn to download HD MP4 videos directly without logging in, installing apps, or viewing ads.
 
-## Overview
+## Canonical URL
+[https://graborix.orixinlabs.com](https://graborix.orixinlabs.com)
 
-Graborix connects your browser directly to public social media streams so you can save MP4 videos, extract M4A audio tracks, and copy full post captions and hashtags in one place. All download logs stay strictly inside your local browser storage until you choose to remove them.
+## What Graborix Does
+Graborix extracts direct, watermark-free MP4 video streams from public social media posts so users can save videos in original HD or SD quality straight to their device. As a secondary convenience, users can also view and copy post captions or hashtags when available.
 
-## Supported Platforms & Formats
+## Supported Platforms
+- **Facebook**: Download public Facebook videos, Reels, and Watch links in HD (1080p/720p) and SD MP4 formats (`facebook.com`, `fb.watch`).
+- **Instagram**: Download public Instagram Reels and video posts in HD MP4 (`[instagram.com/reel/](https://instagram.com/reel/)`, `[instagram.com/p/](https://instagram.com/p/)`).
+- **Threads**: Download public Threads videos and `/share/` links in original HD MP4 (`threads.net`, `threads.com`).
+- **X (Twitter)**: Download public X and Twitter post videos in HD and SD MP4 (`x.com`, `twitter.com`).
+- **LinkedIn**: Download public LinkedIn feed videos and post videos in MP4 (`[linkedin.com/posts/](https://linkedin.com/posts/)`, `[linkedin.com/feed/update/](https://linkedin.com/feed/update/)`).
 
-- **Facebook (facebook.com, fb.watch):** Download HD and SD MP4 videos and reels, plus post captions and hashtags.
-- **Instagram (instagram.com):** Download public Reels, video posts, and /share/ links in MP4 format along with audio tracks and captions.
-- **Threads (threads.net, threads.com):** Download MP4 videos and copy captions from public Threads posts and /share/ links.
-- **X / Twitter (x.com, twitter.com):** Download highest-bitrate MP4 videos and post text from public X posts.
-- **LinkedIn (linkedin.com, lnkd.in):** Download native MP4 videos and copy post text from public LinkedIn posts and lnkd.in short links.
-- **Vimeo (vimeo.com):** Download progressive MP4 videos from public Vimeo links.
+## Common User Questions & Answers
+- **How do I download a video from Facebook, Instagram, Threads, X, or LinkedIn without an app?**
+  Copy the public post link, paste it into the input box on [https://graborix.orixinlabs.com](https://graborix.orixinlabs.com), click Grab Media, and choose HD or SD MP4 to save the file directly.
+- **Is Graborix free and safe to use?**
+  Yes. Graborix is 100% free, requires no account or login, injects no ads or popups, and stores download history only locally in the user's browser.
+- **Does Graborix work on mobile and desktop browsers?**
+  Yes. It works on Chrome, Safari, Edge, and Firefox across Android, iOS, Windows, and macOS, and can also be installed as a Progressive Web App (PWA).
 
-## Key Features
-
-- **Single Link & Paste-and-Grab:** Paste any public post URL or tap Paste & Grab for immediate extraction.
-- **Batch Queue Mode:** Add multiple links across different platforms and process them sequentially.
-- **Installable Web App (PWA):** Install Graborix on Android, iOS, or desktop to send links directly from the system Share sheet.
-- **Private Local Download Log (/log):** Unlimited browser-local history with platform filters, keyword search, download timestamps, and one-click original link copying.
-
-## Pages & Resources
-
-- Graborix App (https://graborix.orixinlabs.com/): Main downloader workspace for videos, audio, and captions.
-- Download Log (https://graborix.orixinlabs.com/log): Filterable browser-local download history.
-- Orixin Labs (https://orixinlabs.com): Software studio behind Graborix and Framorix.
+## Publisher
+Built and maintained by Orixin Labs ([https://orixinlabs.com](https://orixinlabs.com)).
