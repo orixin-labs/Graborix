@@ -1,10 +1,15 @@
 import { onRequestPost as onExtractPost } from '../functions/api/extract';
 import { onRequestGet as onStatsGet, onRequestPost as onStatsPost } from '../functions/api/stats';
 import { onRequestGet as streamGet } from '../functions/api/stream';
+import { onRequestGet as onAdminStatsGet } from '../functions/api/admin/stats';
 
 interface Env {
   COBALT_FALLBACK_URL?: string;
+  VPS_ENGINE_URL?: string;
+  VPS_ENGINE_SECRET?: string;
+  ADMIN_SECRET?: string;
   GRABORIX_KV?: KVNamespace;
+  GRABORIX_TELEMETRY?: KVNamespace;
   ASSETS: Fetcher;
 }
 
@@ -67,6 +72,14 @@ export default {
       if (request.method === 'OPTIONS') return preflight();
       if (request.method === 'GET' || request.method === 'HEAD') {
         return streamGet(buildContext(request, env, ctx, '/api/stream'));
+      }
+      return methodNotAllowed();
+    }
+
+    if (pathname === '/api/admin/stats') {
+      if (request.method === 'OPTIONS') return preflight();
+      if (request.method === 'GET') {
+        return onAdminStatsGet(buildContext(request, env, ctx, '/api/admin/stats'));
       }
       return methodNotAllowed();
     }

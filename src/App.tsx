@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowDownToLine,
+  ArrowUpRight,
   Check,
   ChevronDown,
   ClipboardPaste,
@@ -55,8 +56,10 @@ import {
   triggerStreamDownload,
   type AudioExtractionProgress,
 } from './lib/downloader';
+import { trackEvent, AnalyticsEvents } from './lib/analytics';
 import { BrandLogo, PlatformLogo } from './components/PlatformLogos';
 import DownloadLogPage from './components/DownloadLogPage';
+import GrabmasterDashboard from './components/GrabmasterDashboard';
 
 const SHADOW_SM =
   'shadow-[0px_2px_3px_-1px_rgba(0,0,0,0.1),0px_1px_0px_0px_rgba(25,28,33,0.02),0px_0px_0px_1px_rgba(25,28,33,0.08)]';
@@ -140,14 +143,17 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
-type Route = 'home' | 'log';
+type Route = 'home' | 'log' | 'grabmaster';
 
 export default function App() {
   const [theme, setTheme] = useState<'dark' | 'light'>(() => getSavedTheme());
   const [mode, setMode] = useState<'single' | 'batch'>('single');
-  const [route, setRoute] = useState<Route>(() =>
-    window.location.pathname.startsWith('/log') ? 'log' : 'home'
-  );
+  const [route, setRoute] = useState<Route>(() => {
+    const path = window.location.pathname;
+    if (path === '/grabmaster') return 'grabmaster';
+    if (path.startsWith('/log')) return 'log';
+    return 'home';
+  });
 
   const inputRef = useRef<HTMLInputElement>(null);
   const [activePlatformHint, setActivePlatformHint] = useState<ActivePlatform | 'unknown'>(
@@ -207,7 +213,14 @@ export default function App() {
 
   useEffect(() => {
     const onPopState = () => {
-      setRoute(window.location.pathname.startsWith('/log') ? 'log' : 'home');
+      const path = window.location.pathname;
+      if (path === '/grabmaster') {
+        setRoute('grabmaster');
+      } else if (path.startsWith('/log')) {
+        setRoute('log');
+      } else {
+        setRoute('home');
+      }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -242,6 +255,8 @@ export default function App() {
   const navigate = (next: Route) => {
     if (next === 'log') {
       window.history.pushState({}, '', '/log');
+    } else if (next === 'grabmaster') {
+      window.history.pushState({}, '', '/grabmaster');
     } else {
       window.history.pushState({}, '', '/');
     }
@@ -267,6 +282,9 @@ export default function App() {
     setThumbFailed(false);
     setLastRequestId(null);
 
+    const extractionStart = Date.now();
+    AnalyticsEvents.platformSelect(platform);
+
     try {
       const response = await fetch('/api/extract', {
         method: 'POST',
@@ -277,10 +295,14 @@ export default function App() {
       const data = await response.json();
       if (!response.ok) {
         if (data.requestId) setLastRequestId(data.requestId);
-        throw new Error(data.error || 'Unable to extract media from this link.');
+        const errorMsg = data.error || 'Unable to extract media from this link.';
+        AnalyticsEvents.extractError(platform, data.requestId || 'unknown', errorMsg);
+        throw new Error(errorMsg);
       }
 
       if (data.requestId) setLastRequestId(data.requestId);
+      const latencyMs = Date.now() - extractionStart;
+      AnalyticsEvents.extractSuccess(platform, data.resolvedTier || 'edge', latencyMs);
       setResult(data as ExtractionResponse);
     } catch (err: unknown) {
       const message =
@@ -317,6 +339,7 @@ export default function App() {
         setParsed(nextParsed);
 
         if (nextParsed.isValid) {
+          AnalyticsEvents.pasteAndGrab('clipboard');
           await runSingleExtraction(nextParsed.normalizedUrl, nextParsed.platform);
         } else {
           setPasteHint(true);
@@ -345,6 +368,7 @@ export default function App() {
 
     if (nextParsed.isValid) {
       e.preventDefault();
+      AnalyticsEvents.pasteAndGrab('clipboard');
       await runSingleExtraction(nextParsed.normalizedUrl, nextParsed.platform);
     } else {
       setPasteHint(true);
@@ -381,6 +405,7 @@ export default function App() {
       });
       refreshLocalTracking();
       void bumpGlobalCounter();
+      AnalyticsEvents.audioExtract(meta.platform);
     } catch (err) {
       console.error('Audio extraction failed:', err);
     } finally {
@@ -415,6 +440,7 @@ export default function App() {
     });
     refreshLocalTracking();
     void bumpGlobalCounter();
+    AnalyticsEvents.mediaDownload(meta.platform, option.kind, option.resolution);
   };
 
   const handleCopyMeta = async (type: 'caption' | 'hashtags', text: string) => {
@@ -445,6 +471,8 @@ export default function App() {
       setError('Add at least one valid public video link to start the queue.');
       return;
     }
+
+    AnalyticsEvents.batchQueueSubmit(items.length);
 
     setError(null);
     setBatchQueue(items);
@@ -497,7 +525,11 @@ export default function App() {
   const audioOptions = result?.options.filter((o) => o.kind === 'audio') || [];
 
   if (route === 'log') {
-    return <DownloadLogPage onBack={() => navigate('home')} onOpen={handleOpenFromLog}/>;
+    return <DownloadLogPage onBack={() => navigate('home')} onOpen={handleOpenFromLog} />;
+  }
+
+  if (route === 'grabmaster') {
+    return <GrabmasterDashboard onBack={() => navigate('home')} />;
   }
 
   const recentItems = recentExpanded ? history.slice(0, 5) : history.slice(0, 1);
@@ -542,6 +574,13 @@ export default function App() {
                 className="hover:opacity-75 transition-opacity cursor-pointer"
               >
                 Download Log
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('grabmaster')}
+                className="hover:opacity-75 transition-opacity cursor-pointer"
+              >
+                Ops Dashboard
               </button>
               <a href="#how-it-works" className="hover:opacity-75 transition-opacity">
                 How It Works
