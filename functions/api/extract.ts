@@ -70,14 +70,8 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     let fallbackUrl = cleanTargetUrl;
     if (platform === 'vimeo') {
       fallbackUrl = canonicalVimeoUrl(cleanTargetUrl) || cleanTargetUrl;
-    } else if (platform === 'threads') {
-      fallbackUrl = cleanTargetUrl
-        .replace(/threads\.com/i, 'threads.net')
-        .replace(/[?&](xmt|slof)=[^&]*/gi, '')
-        .replace(/[?&]$/, '')
-        .split('?')[0]
-        .replace(/\/$/, '');
     }
+    // For threads, cleanTargetUrl is already the resolved clean threads.net post URL from resolveThreadsUrl()
 
     const debug: Record<string, unknown> = {
       platform,
