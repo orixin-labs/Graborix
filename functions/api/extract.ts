@@ -70,6 +70,13 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     let fallbackUrl = cleanTargetUrl;
     if (platform === 'vimeo') {
       fallbackUrl = canonicalVimeoUrl(cleanTargetUrl) || cleanTargetUrl;
+    } else if (platform === 'threads') {
+      fallbackUrl = cleanTargetUrl
+        .replace(/threads\.com/i, 'threads.net')
+        .replace(/[?&](xmt|slof)=[^&]*/gi, '')
+        .replace(/[?&]$/, '')
+        .split('?')[0]
+        .replace(/\/$/, '');
     }
 
     const debug: Record<string, unknown> = {
@@ -168,6 +175,8 @@ async function resolveThreadsUrl(inputUrl: string): Promise<string> {
   const normalize = (u: string) =>
     u
       .replace(/threads\.com/i, 'threads.net')
+      .replace(/[?&](xmt|slof)=[^&]*/gi, '')
+      .replace(/[?&]$/, '')
       .split('?')[0]
       .replace(/\/$/, '');
 
@@ -532,9 +541,11 @@ function buildVimeoResult(data: any, meta?: VimeoMeta | null): ExtractionRespons
 
 async function extractThreads(url: string): Promise<ExtractionResponse | null> {
   try {
-    // Normalize threads.com -> threads.net for embed/fallback endpoints
+    // Normalize threads.com -> threads.net for embed/fallback endpoints and strip tracking params
     const normalized = url
       .replace(/threads\.com/i, 'threads.net')
+      .replace(/[?&](xmt|slof)=[^&]*/gi, '')
+      .replace(/[?&]$/, '')
       .split('?')[0]
       .replace(/\/$/, '');
 

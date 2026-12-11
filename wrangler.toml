@@ -7,6 +7,9 @@ directory = "./dist"
 not_found_handling = "single-page-application"
 run_worker_first = ["/api/*"]
 
+[triggers]
+crons = ["0 */6 * * *"]
+
 [[kv_namespaces]]
 binding = "GRABORIX_KV"
 id = "7e6d9080b3284e448dac2a6fa163ffd8"

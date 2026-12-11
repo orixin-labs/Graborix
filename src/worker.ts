@@ -73,4 +73,15 @@ export default {
 
     return env.ASSETS.fetch(request);
   },
+
+  async scheduled(_event: ScheduledEvent, env: Env, ctx: ExecutionContext) {
+    if (env.COBALT_FALLBACK_URL) {
+      ctx.waitUntil(
+        fetch(env.COBALT_FALLBACK_URL, {
+          method: 'GET',
+          headers: { 'User-Agent': 'Graborix-KeepAlive/1.0' },
+        }).catch(() => {})
+      );
+    }
+  },
 };
