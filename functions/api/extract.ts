@@ -113,14 +113,31 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     // returned a network error, or produced empty/login-walled HTML.
     if ((!result || result.options.length === 0) && context.env.COBALT_FALLBACK_URL) {
       debug.cobaltStatus = 'running';
-      result = await extractViaExternalFallback(fallbackUrl, context.env.COBALT_FALLBACK_URL);
 
-      // Vector 3 retry: if the threads.net URL came back empty, try the threads.com mirror once
-      if ((!result || result.options.length === 0) && platform === 'threads') {
-        const threadsComUrl = fallbackUrl.replace(/threads\.net/i, 'threads.com');
-        if (threadsComUrl !== fallbackUrl) {
-          result = await extractViaExternalFallback(threadsComUrl, context.env.COBALT_FALLBACK_URL);
+      // For threads, ONLY pass the canonical threads.net post URL (never /share/ links)
+      // yt-dlp's generic extractor triggers 429 on Threads; we surface a clean error.
+      let fallbackTarget = fallbackUrl;
+      if (platform === 'threads') {
+        const canonicalMatch = fallbackUrl.match(/threads\.(?:net|com)\/@([^/]+)\/post\/([\w-]+)/i);
+        if (canonicalMatch) {
+          fallbackTarget = `https://www.threads.net/@${canonicalMatch[1]}/post/${canonicalMatch[2]}`;
         }
+      }
+
+      result = await extractViaExternalFallback(fallbackTarget, context.env.COBALT_FALLBACK_URL);
+
+      // If the external fallback returns a 429 or "Unsupported URL" error for threads,
+      // return a clean 422 instead of propagating the raw error.
+      if (platform === 'threads' && (!result || result.options.length === 0)) {
+        debug.cobaltStatus = 'empty';
+        return jsonResponse(
+          {
+            error:
+              'Could not extract video from this Threads post right now. Confirm the post is public and contains a video.',
+            debug,
+          },
+          422
+        );
       }
 
       debug.cobaltStatus = result && result.options.length > 0 ? 'ok' : 'empty';
@@ -176,6 +193,72 @@ async function resolveThreadsUrl(inputUrl: string): Promise<string> {
 
   const normalizedInput = normalize(inputUrl);
 
+  // If it's already a canonical post URL, return normalized
+  if (/threads\.(?:net|com)\/@[^/]+\/post\//i.test(normalizedInput)) {
+    return normalizedInput;
+  }
+
+  // If it's a /share/{code} link, try resolving via threads.com/share first
+  const shareMatch = normalizedInput.match(/threads\.(?:net|com)\/share\/([\w-]+)/i);
+  if (shareMatch) {
+    const code = shareMatch[1];
+
+    // Try threads.com/share/{code} first (Meta now redirects threads.net/share -> threads.com/share -> canonical post)
+    for (const baseDomain of ['www.threads.com', 'www.threads.net']) {
+      for (const ua of [THREADS_CRAWLER_UA, THREADS_MOBILE_UA, THREADS_IPHONE_UA]) {
+        try {
+          const res = await fetch(`https://${baseDomain}/share/${code}`, {
+            method: 'GET',
+            redirect: 'follow',
+            headers: {
+              'User-Agent': ua,
+              Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+              'Accept-Language': 'en-US,en;q=0.9',
+            },
+          });
+
+          const candidates: string[] = [];
+          if (res.url) candidates.push(res.url);
+
+          // Some /share/ links answer with HTML meta-refresh or og:url instead of an HTTP redirect
+          try {
+            const html = await res.text();
+
+            const refreshTag = html.match(/<meta[^>]+http-equiv=["']refresh["'][^>]*>/i);
+            if (refreshTag?.[0]) {
+              const urlInTag = refreshTag[0].match(/url=([^"'\s>]+)/i);
+              if (urlInTag?.[1]) candidates.push(urlInTag[1]);
+            }
+
+            const canonical =
+              html.match(/<meta[^>]+property=["']og:url["'][^>]+content=["']([^"']+)["']/i) ||
+              html.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["']/i);
+            if (canonical?.[1]) candidates.push(canonical[1]);
+          } catch {
+            // Ignore body-read failures and fall back to res.url
+          }
+
+          // Prefer a canonical .../post/... URL over the raw /share/ short link
+          for (const candidate of candidates) {
+            const normalized = normalize(decodeHtmlAndUnicode(candidate));
+            if (normalized && /threads\.net\/@[^/]+\/post\//i.test(normalized)) {
+              return normalized;
+            }
+          }
+          for (const candidate of candidates) {
+            const normalized = normalize(decodeHtmlAndUnicode(candidate));
+            if (normalized && !/\/share\//i.test(normalized)) {
+              return normalized;
+            }
+          }
+        } catch {
+          // Try next UA or domain
+        }
+      }
+    }
+  }
+
+  // Fallback: try the original input URL with crawler UA
   try {
     const res = await fetch(inputUrl, {
       method: 'GET',
@@ -189,7 +272,6 @@ async function resolveThreadsUrl(inputUrl: string): Promise<string> {
     const candidates: string[] = [];
     if (res.url) candidates.push(res.url);
 
-    // Some /share/ links answer with HTML meta-refresh or og:url instead of an HTTP redirect
     try {
       const html = await res.text();
 
@@ -204,10 +286,9 @@ async function resolveThreadsUrl(inputUrl: string): Promise<string> {
         html.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["']/i);
       if (canonical?.[1]) candidates.push(canonical[1]);
     } catch {
-      // Ignore body-read failures and fall back to res.url
+      // Ignore body-read failures
     }
 
-    // Prefer a canonical .../post/... URL over the raw /share/ short link
     for (const candidate of candidates) {
       const normalized = normalize(decodeHtmlAndUnicode(candidate));
       if (normalized && /threads\.net\/@[^/]+\/post\//i.test(normalized)) {
@@ -547,57 +628,76 @@ async function extractThreads(url: string): Promise<ExtractionResponse | null> {
     const user = postMatch?.[1];
     const shortcode = postMatch?.[2];
 
-    // Vector 1: Embed HTML (mobile/crawler headers) + raw post HTML
-    const endpoints: string[] = [];
-    if (user && shortcode) {
-      endpoints.push(`https://www.threads.net/@${user}/post/${shortcode}/embed`);
+    if (!user || !shortcode) {
+      return null;
     }
-    endpoints.push(`${normalized}/embed`, normalized);
 
-    const headerSets = [
-      { 'User-Agent': THREADS_IPHONE_UA, Accept: 'text/html,application/xhtml+xml' },
-      {
-        'User-Agent': THREADS_MOBILE_UA,
-        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      },
-      {
-        'User-Agent': THREADS_CRAWLER_UA,
-        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      },
-      {
-        'User-Agent': USER_AGENT,
-        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      },
+    // =====================================================================
+    // VECTOR A: Direct /embed endpoint — Most reliable on Edge
+    // =====================================================================
+    const embedHeaders = {
+      'User-Agent': USER_AGENT,
+      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      'Accept-Language': 'en-US,en;q=0.9',
+      'Sec-Fetch-Dest': 'iframe',
+      'Sec-Fetch-Mode': 'navigate',
+      'Sec-Fetch-Site': 'same-origin',
+      'Upgrade-Insecure-Requests': '1',
+    };
+
+    const embedEndpoints = [
+      `https://www.threads.com/@${user}/post/${shortcode}/embed`,
+      `https://www.threads.net/@${user}/post/${shortcode}/embed`,
     ];
 
-    let lastHtml = '';
-    for (const endpoint of endpoints) {
-      for (const headers of headerSets) {
-        try {
-          const res = await fetch(endpoint, {
-            headers: { ...headers, 'Accept-Language': 'en-US,en;q=0.9' },
-          });
-          if (!res.ok) continue;
+    for (const embedUrl of embedEndpoints) {
+      try {
+        const res = await fetch(embedUrl, { headers: embedHeaders });
+        if (!res.ok) continue;
 
-          const html = await res.text();
-          if (html) lastHtml = html;
+        const html = await res.text();
+        if (!html) continue;
 
-          const built = buildThreadsResult(html, normalized);
-          if (built) return built;
-        } catch {
-          continue;
-        }
+        const built = buildThreadsResult(html, normalized);
+        if (built) return built;
+      } catch {
+        continue;
       }
     }
 
-    // Vector 2: Convert shortcode -> numeric media_id (no HTML scraping needed), then GraphQL
-    let mediaId = shortcode ? threadsShortcodeToMediaId(shortcode) : null;
-    if (!mediaId) {
-      mediaId = extractThreadsPostId(lastHtml);
+    // =====================================================================
+    // VECTOR B: Threads GraphQL with multi-doc_id rotation
+    // =====================================================================
+    // Convert shortcode to numeric postID via base64 alphabet decoding
+    const postId = threadsShortcodeToMediaId(shortcode);
+    if (postId) {
+      const gqlResult = await queryThreadsGraphQL(postId, user, shortcode, normalized);
+      if (gqlResult) return gqlResult;
     }
-    if (mediaId) {
-      const gql = await queryThreadsGraphQL(mediaId, normalized);
-      if (gql) return gql;
+
+    // =====================================================================
+    // VECTOR C: Canonical post HTML JSON blobs (script type="application/json" data-sjs)
+    // =====================================================================
+    for (const baseDomain of ['www.threads.com', 'www.threads.net']) {
+      try {
+        const postUrl = `https://${baseDomain}/@${user}/post/${shortcode}`;
+        const res = await fetch(postUrl, {
+          headers: {
+            'User-Agent': USER_AGENT,
+            Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'Accept-Language': 'en-US,en;q=0.9',
+          },
+        });
+        if (!res.ok) continue;
+
+        const html = await res.text();
+        if (!html) continue;
+
+        const built = buildThreadsResult(html, normalized);
+        if (built) return built;
+      } catch {
+        continue;
+      }
     }
 
     return null;
@@ -796,14 +896,17 @@ function extractThreadsPostId(html: string): string | null {
 
 async function queryThreadsGraphQL(
   postId: string,
+  username: string,
+  shortcode: string,
   normalized: string
 ): Promise<ExtractionResponse | null> {
   try {
-    // Obtain a valid `lsd` token from a public Threads page
-    const pageRes = await fetch('https://www.threads.net/', {
+    // Obtain a fresh `lsd` token from the specific post page
+    const pageRes = await fetch(`https://www.threads.com/@${username}/post/${shortcode}`, {
       headers: {
-        'User-Agent': THREADS_CRAWLER_UA,
-        Accept: 'text/html,application/xhtml+xml',
+        'User-Agent': USER_AGENT,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
       },
     });
     if (!pageRes.ok) return null;
@@ -816,11 +919,16 @@ async function queryThreadsGraphQL(
 
     const variables = JSON.stringify({ postID: postId });
 
-    // Primary + fallback doc_ids for the public post-page content query
-    const docIds = ['25460088156920903', '7448594591874178'];
+    // Rotate through known active doc_id values
+    const docIds = [
+      '25460088156920903',
+      '7448594591874178',
+      '8810105395709846',
+      '26856756540638428',
+    ];
     const endpoints = [
-      'https://www.threads.net/api/graphql',
       'https://www.threads.com/api/graphql',
+      'https://www.threads.net/api/graphql',
     ];
 
     for (const docId of docIds) {
@@ -836,14 +944,15 @@ async function queryThreadsGraphQL(
           const gqlRes = await fetch(endpoint, {
             method: 'POST',
             headers: {
-              'User-Agent': THREADS_CRAWLER_UA,
+              'User-Agent': USER_AGENT,
               'Content-Type': 'application/x-www-form-urlencoded',
               Accept: '*/*',
               'X-FB-LSD': lsd,
               'X-IG-App-ID': '238260118697367',
               'X-ASBD-ID': '129477',
-              Origin: 'https://www.threads.net',
-              Referer: normalized,
+              'X-FB-Friendly-Name': 'BarcelonaPostPageContentQuery',
+              Origin: 'https://www.threads.com',
+              Referer: `https://www.threads.com/@${username}/post/${shortcode}`,
             },
             body,
           });
