@@ -564,6 +564,10 @@ async function extractThreads(url: string): Promise<ExtractionResponse | null> {
         'User-Agent': THREADS_CRAWLER_UA,
         Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
       },
+      {
+        'User-Agent': USER_AGENT,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      },
     ];
 
     let lastHtml = '';
@@ -724,6 +728,9 @@ function extractThreadsVideoUrls(html: string): string[] {
     }
   };
 
+  // Pre-decode the HTML once to catch escaped JSON payloads
+  const decodedHtml = decodeHtmlAndUnicode(html);
+
   const collect = (source: string) => {
     // Collect every "video_versions":[ ... ] group so multi-video carousels are preserved
     const arrayRegex = /"video_versions":\[(.*?)\]/g;
@@ -740,6 +747,9 @@ function extractThreadsVideoUrls(html: string): string[] {
     for (const m of source.matchAll(/"video_url":"([^"]+)"/g)) push(m[1]);
     for (const m of source.matchAll(/"playable_url_quality_hd":"([^"]+)"/g)) push(m[1]);
     for (const m of source.matchAll(/"playable_url":"([^"]+)"/g)) push(m[1]);
+    for (const m of source.matchAll(/"video_dash_manifest":"([^"]+)"/g)) push(m[1]);
+    for (const m of source.matchAll(/"browser_native_hd_url":"([^"]+)"/g)) push(m[1]);
+    for (const m of source.matchAll(/"browser_native_sd_url":"([^"]+)"/g)) push(m[1]);
     for (const m of source.matchAll(/"url":"(https:\\\/\\\/[^"]+\.mp4[^"]*)"/g)) push(m[1]);
 
     // <video src="..."> tags
@@ -749,29 +759,29 @@ function extractThreadsVideoUrls(html: string): string[] {
   // Explicitly parse <script type="application/json" data-sjs> blocks first
   const scriptRegex = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
   let scriptMatch: RegExpExecArray | null;
-  while ((scriptMatch = scriptRegex.exec(html)) !== null) {
+  while ((scriptMatch = scriptRegex.exec(decodedHtml)) !== null) {
     const attrs = scriptMatch[1] || '';
     if (/type=["']application\/json["']/i.test(attrs) && /data-sjs/i.test(attrs)) {
       collect(scriptMatch[2] || '');
     }
   }
 
-  // Fall back to scanning the whole HTML when the data-sjs blocks yielded nothing
-  if (urls.length === 0) {
-    collect(html);
-  }
+  // Scan both raw and decoded HTML for maximum coverage
+  collect(html);
+  collect(decodedHtml);
 
-  // og:video last resort
-  if (urls.length === 0) {
-    const ogVideo =
-      html.match(
-        /<meta[^>]+property=["']og:video:secure_url["'][^>]+content=["']([^"']+)["']/i
-      ) ||
-      html.match(
-        /<meta[^>]+property=["']og:video["'][^>]+content=["']([^"']+)["']/i
-      );
-    if (ogVideo?.[1]) push(ogVideo[1]);
-  }
+  // og:video / twitter:player:stream last resort
+  const ogVideo =
+    decodedHtml.match(
+      /<meta[^>]+property=["']og:video:secure_url["'][^>]+content=["']([^"']+)["']/i
+    ) ||
+    decodedHtml.match(
+      /<meta[^>]+property=["']og:video["'][^>]+content=["']([^"']+)["']/i
+    ) ||
+    decodedHtml.match(
+      /<meta[^>]+name=["']twitter:player:stream["'][^>]+content=["']([^"']+)["']/i
+    );
+  if (ogVideo?.[1]) push(ogVideo[1]);
 
   return urls;
 }
