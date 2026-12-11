@@ -30,7 +30,7 @@ export function saveDownloadRecord(item: {
   url: string;
   platform: SupportedPlatform;
   title: string;
-  format: 'mp4' | 'm4a' | 'mp3';
+  format: 'mp4' | 'm4a' | 'mp3' | 'wav';
 }): void {
   try {
     const history = getDownloadHistory();

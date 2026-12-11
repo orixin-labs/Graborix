@@ -26,6 +26,7 @@ import {
   BatchQueueItem,
   ExtractionResponse,
   LocalUsageStats,
+  MediaItem,
   MediaOption,
   SupportedPlatform,
 } from './types/media';
@@ -47,8 +48,12 @@ import {
 } from './lib/storage';
 import {
   copyTextToClipboard,
+  downloadBlob,
+  extractAudioFromVideo,
+  extractAudioFromVideoM4A,
   readClipboardText,
   triggerStreamDownload,
+  type AudioExtractionProgress,
 } from './lib/downloader';
 import { BrandLogo, PlatformLogo } from './components/PlatformLogos';
 import DownloadLogPage from './components/DownloadLogPage';
@@ -171,6 +176,9 @@ export default function App() {
   const [recentExpanded, setRecentExpanded] = useState(false);
   const [globalDownloads, setGlobalDownloads] = useState(0);
 
+  const [pasteHint, setPasteHint] = useState(false);
+  const [audioExtracting, setAudioExtracting] = useState<{ optionId: string; progress: AudioExtractionProgress } | null>(null);
+
   useEffect(() => {
     const root = document.documentElement;
     if (theme === 'dark') {
@@ -283,6 +291,9 @@ export default function App() {
   };
 
   const handleQuickPaste = async () => {
+    setPasteHint(false);
+    setError(null);
+
     try {
       const clipText = await readClipboardText();
       if (!clipText.trim()) {
@@ -294,12 +305,12 @@ export default function App() {
         const nextParsed = detectPlatform(clipText);
         setInputUrl(clipText.trim());
         setParsed(nextParsed);
-        setError(null);
 
         if (nextParsed.isValid) {
           await runSingleExtraction(nextParsed.normalizedUrl, nextParsed.platform);
         } else {
-          setError('Clipboard text does not match a supported video link.');
+          setPasteHint(true);
+          inputRef.current?.focus();
         }
       } else {
         setBatchText((prev) =>
@@ -307,7 +318,63 @@ export default function App() {
         );
       }
     } catch {
-      setError('Browser blocked clipboard access. Paste manually using Ctrl+V.');
+      setPasteHint(true);
+      inputRef.current?.focus();
+    }
+  };
+
+  const handleInputPaste = async (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const pastedText = e.clipboardData.getData('text').trim();
+    if (!pastedText) return;
+
+    const nextParsed = detectPlatform(pastedText);
+    setInputUrl(pastedText);
+    setParsed(nextParsed);
+    setError(null);
+    setPasteHint(false);
+
+    if (nextParsed.isValid) {
+      e.preventDefault();
+      await runSingleExtraction(nextParsed.normalizedUrl, nextParsed.platform);
+    } else {
+      setPasteHint(true);
+    }
+  };
+
+  const handleAudioExtract = async (
+    option: MediaOption,
+    meta: { url: string; platform: SupportedPlatform; title: string }
+  ) => {
+    const optionId = option.id;
+    setAudioExtracting({ optionId, progress: { stage: 'fetching', progress: 0.1 } });
+
+    try {
+      const format = option.format === 'm4a' ? 'm4a' : 'wav';
+      let result;
+
+      if (format === 'm4a') {
+        result = await extractAudioFromVideoM4A(option.url, meta.title, (progress) => {
+          setAudioExtracting((prev) => (prev ? { ...prev, progress } : null));
+        });
+      } else {
+        result = await extractAudioFromVideo(option.url, meta.title, (progress) => {
+          setAudioExtracting((prev) => (prev ? { ...prev, progress } : null));
+        });
+      }
+
+      downloadBlob(result.blob, result.filename);
+      saveDownloadRecord({
+        url: meta.url,
+        platform: meta.platform,
+        title: meta.title,
+        format: result.format,
+      });
+      refreshLocalTracking();
+      void bumpGlobalCounter();
+    } catch (err) {
+      console.error('Audio extraction failed:', err);
+    } finally {
+      setAudioExtracting(null);
     }
   };
 
@@ -603,12 +670,13 @@ export default function App() {
                       backgroundColor: 'var(--bg-well)',
                     }}
                   >
-                    <div className="relative flex-1 flex items-center">
+                    <div className="relative flex-1 flex flex-col items-stretch">
                       <input
                         ref={inputRef}
                         type="text"
                         value={inputUrl}
                         onChange={(e) => handleSingleInputChange(e.target.value)}
+                        onPaste={handleInputPaste}
                         placeholder={
                           activePlatformHint !== 'unknown'
                             ? PLATFORM_PLACEHOLDERS[activePlatformHint]
@@ -641,7 +709,7 @@ export default function App() {
                             setError(null);
                           }}
                           aria-label="Clear link"
-                          className="absolute right-20 p-1 rounded-md hover:opacity-75 cursor-pointer"
+                          className="absolute right-20 top-2.5 p-1 rounded-md hover:opacity-75 cursor-pointer"
                           style={{ color: 'var(--text-muted)' }}
                         >
                           <X className="w-4 h-4"/>
@@ -650,7 +718,7 @@ export default function App() {
 
                       {parsed.platform !== 'unknown' && (
                         <span
-                          className="absolute right-2 px-2 py-0.5 rounded-md text-xs font-semibold"
+                          className="absolute right-2 top-2.5 px-2 py-0.5 rounded-md text-xs font-semibold"
                           style={{
                             backgroundColor: 'var(--accent-soft)',
                             color: 'var(--accent-ink)',
@@ -660,6 +728,12 @@ export default function App() {
                         </span>
                       )}
                     </div>
+
+                    {pasteHint && (
+                      <p className="text-[11px] text-center text-muted-foreground mt-1.5 w-full" style={{ color: 'var(--text-muted)' }}>
+                        Tap &lsquo;Paste&rsquo; from your keyboard above to auto-grab
+                      </p>
+                    )}
 
                     <button
                       type="submit"
@@ -679,6 +753,10 @@ export default function App() {
                         </>
                       )}
                     </button>
+
+                    <p className="text-center text-[11px] text-muted-foreground mt-2 w-full" style={{ color: 'var(--text-muted)' }}>
+                      Download only content you own or have permission to use for personal, non-commercial purposes.
+                    </p>
                   </div>
                 </form>
               ) : (
@@ -753,6 +831,167 @@ export default function App() {
               className={`max-w-2xl mx-auto rounded-2xl p-5 sm:p-6 space-y-5 ${SHADOW_MD}`}
               style={{ backgroundColor: 'var(--bg-surface)' }}
             >
+              {/* Media Items Carousel Grid (for multi-item posts) */}
+              {(result.mediaItems && result.mediaItems.length > 0) && (
+                <div className="space-y-4">
+                  <h3 className="text-sm font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                    {result.mediaItems.length} item{result.mediaItems.length > 1 ? 's' : ''} in this post
+                  </h3>
+                  <div
+                    className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    {result.mediaItems.map((item, idx) => (
+                      <div
+                        key={idx}
+                        className="rounded-xl border overflow-hidden flex flex-col"
+                        style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-well)' }}
+                      >
+                        <div className="relative aspect-video overflow-hidden">
+                          {item.thumbnail ? (
+                            <img
+                              src={item.thumbnail}
+                              alt=""
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover hover:scale-105 transition-transform duration-200"
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center">
+                              {item.type === 'video' ? (
+                                <Film className="w-7 h-7" color="var(--text-muted)" />
+                              ) : (
+                                <FileText className="w-7 h-7" color="var(--text-muted)" />
+                              )}
+                            </div>
+                          )}
+                          <span
+                            className="absolute top-2 right-2 px-2 py-0.5 rounded text-[10px] font-semibold"
+                            style={{
+                              backgroundColor: item.type === 'video' ? 'rgba(14, 165, 233, 0.9)' : 'rgba(34, 197, 94, 0.9)',
+                              color: 'white',
+                            }}
+                          >
+                            {item.type === 'video' ? 'Video' : 'Image'}
+                          </span>
+                        </div>
+                        <div className="p-3 space-y-2">
+                          {item.width && item.height && (
+                            <span className="font-mono-tech text-xs px-2 py-0.5 rounded inline-block"
+                              style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent-ink)' }}
+                            >
+                              {item.width}x{item.height}
+                            </span>
+                          )}
+                          {item.formats && item.formats.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {item.formats.map((fmt, fmtIdx) => (
+                                <button
+                                  key={fmtIdx}
+                                  type="button"
+                                  onClick={() =>
+                                    handleOptionDownload(
+                                      {
+                                        id: `${idx}-${fmtIdx}`,
+                                        quality: fmt.quality,
+                                        format: (fmt.ext === 'm4a' ? 'm4a' : 'mp4') as 'mp4' | 'm4a' | 'mp3',
+                                        kind: fmt.ext === 'm4a' ? 'audio' : 'video',
+                                        url: fmt.url,
+                                        resolution: fmt.resolution,
+                                        width: item.width,
+                                        height: item.height,
+                                      },
+                                      {
+                                        url: parsed.normalizedUrl,
+                                        platform: result.platform,
+                                        title: result.title,
+                                      }
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-opacity hover:opacity-85"
+                                  style={{
+                                    backgroundColor: fmt.ext === 'm4a' ? 'var(--bg-well)' : 'var(--accent-primary)',
+                                    color: fmt.ext === 'm4a' ? 'var(--text-primary)' : 'white',
+                                  }}
+                                >
+                                  {fmt.ext === 'm4a' ? (
+                                    <Music className="w-3.5 h-3.5" color="var(--accent-primary)" />
+                                  ) : (
+                                    <Download className="w-3.5 h-3.5" />
+                                  )}
+                                  <span>{fmt.quality}</span>
+                                  {fmt.resolution && (
+                                    <span className="font-mono-tech text-[10px] px-1.5 py-0.5 rounded"
+                                      style={{
+                                        backgroundColor: fmt.ext === 'm4a' ? 'var(--accent-soft)' : 'rgba(255,255,255,0.2)',
+                                        color: fmt.ext === 'm4a' ? 'var(--accent-ink)' : 'white',
+                                      }}
+                                    >
+                                      {fmt.resolution}
+                                    </span>
+                                  )}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                          {item.type === 'video' && item.url && !item.formats?.length && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleOptionDownload(
+                                  {
+                                    id: `item-${idx}`,
+                                    quality: 'Original',
+                                    format: 'mp4',
+                                    kind: 'video',
+                                    url: item.url,
+                                    width: item.width,
+                                    height: item.height,
+                                  },
+                                  {
+                                    url: parsed.normalizedUrl,
+                                    platform: result.platform,
+                                    title: result.title,
+                                  }
+                                )
+                              }
+                              className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold text-white cursor-pointer"
+                              style={{ backgroundColor: 'var(--accent-primary)' }}
+                            >
+                              <Download className="w-4 h-4" />
+                              <span>Download Video</span>
+                              {item.width && item.height && (
+                                <span className="font-mono-tech text-xs bg-white/20 px-2 py-0.5 rounded">
+                                  {item.width}x{item.height}
+                                </span>
+                              )}
+                            </button>
+                          )}
+                          {item.type === 'image' && item.url && (
+                            <a
+                              href={item.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-sm font-medium cursor-pointer"
+                              style={{ backgroundColor: 'var(--bg-well)', color: 'var(--text-primary)', border: '1px solid var(--border-subtle)' }}
+                            >
+                              <ArrowDownToLine className="w-4 h-4" />
+                              <span>Save Image</span>
+                              {item.width && item.height && (
+                                <span className="font-mono-tech text-xs px-2 py-0.5 rounded"
+                                  style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent-ink)' }}
+                                >
+                                  {item.width}x{item.height}
+                                </span>
+                              )}
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="flex flex-col sm:flex-row gap-5">
                 <div
                   className="relative sm:w-56 aspect-video rounded-xl border overflow-hidden shrink-0"
@@ -780,7 +1019,7 @@ export default function App() {
                     </>
                   ) : (
                     <div className="w-full h-full flex items-center justify-center">
-                      <Film className="w-7 h-7" color="var(--text-muted)"/>
+                      <Film className="w-7 h-7" color="var(--text-muted)" />
                     </div>
                   )}
                 </div>
@@ -824,9 +1063,9 @@ export default function App() {
                           style={{ backgroundColor: 'var(--bg-well)' }}
                         >
                           {copiedField === 'caption' ? (
-                            <Check className="w-3.5 h-3.5 text-emerald-600"/>
+                            <Check className="w-3.5 h-3.5 text-emerald-600" />
                           ) : (
-                            <FileText className="w-3.5 h-3.5"/>
+                            <FileText className="w-3.5 h-3.5" />
                           )}
                           <span>{copiedField === 'caption' ? 'Copied' : 'Copy caption'}</span>
                         </button>
@@ -840,9 +1079,9 @@ export default function App() {
                           style={{ backgroundColor: 'var(--bg-well)' }}
                         >
                           {copiedField === 'hashtags' ? (
-                            <Check className="w-3.5 h-3.5 text-emerald-600"/>
+                            <Check className="w-3.5 h-3.5 text-emerald-600" />
                           ) : (
-                            <Hash className="w-3.5 h-3.5"/>
+                            <Hash className="w-3.5 h-3.5" />
                           )}
                           <span>
                             {copiedField === 'hashtags'
@@ -857,35 +1096,85 @@ export default function App() {
               </div>
 
               <div
-                className={`pt-4 border-t grid gap-3 ${
-                  result.options.length > 1 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'
-                }`}
-                style={{ borderColor: 'var(--border-subtle)' }}
+                className={`pt-4 border-t space-y-3 ${SHADOW_SM}`}
+                style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-well)', borderRadius: '0 0 1rem 1rem' }}
               >
+                {/* Video Options with Resolution Badges & Audio Extraction */}
                 {videoOptions.map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() =>
-                      handleOptionDownload(opt, {
-                        url: parsed.normalizedUrl,
-                        platform: result.platform,
-                        title: result.title,
-                      })
-                    }
-                    className="flex items-center justify-between px-4 py-3 rounded-xl text-sm font-semibold text-white transition-opacity cursor-pointer hover:opacity-90"
-                    style={{ backgroundColor: 'var(--accent-primary)' }}
-                  >
-                    <span className="flex items-center gap-2">
-                      <Download className="w-4 h-4"/>
-                      <span>{opt.quality}</span>
-                    </span>
-                    <span className="font-mono-tech text-xs bg-white/20 px-2 py-0.5 rounded">
-                      MP4
-                    </span>
-                  </button>
+                  <div key={opt.id} className="space-y-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleOptionDownload(opt, {
+                            url: parsed.normalizedUrl,
+                            platform: result.platform,
+                            title: result.title,
+                          })
+                        }
+                        className="flex items-center justify-between px-4 py-3 rounded-xl text-sm font-semibold text-white transition-opacity cursor-pointer hover:opacity-90"
+                        style={{ backgroundColor: 'var(--accent-primary)' }}
+                      >
+                        <span className="flex items-center gap-2">
+                          <Download className="w-4 h-4" />
+                          <span>{opt.quality}</span>
+                        </span>
+                        <span className="flex items-center gap-1.5">
+                          <span className="font-mono-tech text-xs bg-white/20 px-2 py-0.5 rounded">
+                            MP4
+                          </span>
+                          {(opt.width && opt.height) && (
+                            <span className="font-mono-tech text-xs bg-white/20 px-2 py-0.5 rounded">
+                              {opt.width}x{opt.height}
+                            </span>
+                          )}
+                          {opt.resolution && !opt.width && (
+                            <span className="font-mono-tech text-xs bg-white/20 px-2 py-0.5 rounded">
+                              {opt.resolution}
+                            </span>
+                          )}
+                        </span>
+                      </button>
+
+                      {/* Client-side Audio Extraction Button */}
+                      <button
+                        type="button"
+                        onClick={() => handleAudioExtract(opt, {
+                          url: parsed.normalizedUrl,
+                          platform: result.platform,
+                          title: result.title,
+                        })}
+                        disabled={audioExtracting?.optionId === opt.id}
+                        className={`flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium cursor-pointer transition-opacity disabled:opacity-50 ${SHADOW_SM}`}
+                        style={{
+                          backgroundColor: 'var(--bg-surface)',
+                          color: 'var(--text-primary)',
+                          border: '1px solid var(--border-subtle)',
+                        }}
+                      >
+                        {audioExtracting?.optionId === opt.id ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" color="var(--accent-primary)" />
+                            <span className="font-mono-tech text-xs">
+                              {audioExtracting.progress.message || 'Extracting...'}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <Music className="w-4 h-4" color="var(--accent-primary)" />
+                            <span>Extract Audio</span>
+                            <span className="font-mono-tech text-xs px-2 py-0.5 rounded"
+                              style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent-ink)' }}>
+                              WAV
+                            </span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
                 ))}
 
+                {/* Audio Options (server-provided) */}
                 {audioOptions.map((opt) => (
                   <button
                     key={opt.id}
@@ -901,7 +1190,7 @@ export default function App() {
                     style={{ backgroundColor: 'var(--bg-well)' }}
                   >
                     <span className="flex items-center gap-2">
-                      <Music className="w-4 h-4" color="var(--accent-primary)"/>
+                      <Music className="w-4 h-4" color="var(--accent-primary)" />
                       <span>{opt.quality}</span>
                     </span>
                     <span
@@ -916,6 +1205,11 @@ export default function App() {
                   </button>
                 ))}
               </div>
+
+              {/* Micro-Consent Notice */}
+              <p className="text-center text-[11px] text-muted-foreground" style={{ color: 'var(--text-muted)' }}>
+                Download only content you own or have permission to use for personal, non-commercial purposes.
+              </p>
             </div>
           )}
 

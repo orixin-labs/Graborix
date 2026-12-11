@@ -14,6 +14,24 @@ export interface MediaOption {
   kind: 'video' | 'audio';
   url: string;
   sizeHint?: string;
+  width?: number;
+  height?: number;
+  resolution?: string;
+  ext?: string;
+}
+
+export interface MediaItem {
+  type: 'video' | 'image';
+  thumbnail?: string;
+  url: string;
+  width?: number;
+  height?: number;
+  formats?: Array<{
+    quality: string;
+    resolution?: string;
+    url: string;
+    ext?: string;
+  }>;
 }
 
 export interface ExtractionResponse {
@@ -25,6 +43,7 @@ export interface ExtractionResponse {
   thumbnail?: string;
   options: MediaOption[];
   cached?: boolean;
+  mediaItems?: MediaItem[];
 }
 
 export interface BatchQueueItem {
@@ -42,7 +61,7 @@ export interface DownloadHistoryItem {
   url: string;
   platform: SupportedPlatform;
   title: string;
-  format: 'mp4' | 'm4a' | 'mp3';
+  format: 'mp4' | 'm4a' | 'mp3' | 'wav';
   downloadedAt: string;
 }
 
