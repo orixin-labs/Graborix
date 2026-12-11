@@ -5,6 +5,8 @@ export type SupportedPlatform =
   | 'threads'
   | 'linkedin'
   | 'vimeo'
+  | 'tiktok'
+  | 'youtube'
   | 'unknown';
 
 export interface MediaOption {

@@ -74,6 +74,8 @@ const PLATFORM_LABELS: Record<SupportedPlatform, string> = {
   threads: 'Threads',
   linkedin: 'LinkedIn',
   vimeo: 'Vimeo',
+  tiktok: 'TikTok',
+  youtube: 'YouTube',
   unknown: 'Link',
 };
 
@@ -88,6 +90,8 @@ const PLATFORM_CARDS: Array<{
   { id: 'threads', shortLabel: 'Threads' },
   { id: 'x', shortLabel: 'X' },
   { id: 'linkedin', shortLabel: 'LinkedIn' },
+  { id: 'tiktok', shortLabel: 'TikTok' },
+  { id: 'youtube', shortLabel: 'YouTube' },
 ];
 
 const PLATFORM_PLACEHOLDERS: Record<ActivePlatform, string> = {
@@ -96,6 +100,8 @@ const PLATFORM_PLACEHOLDERS: Record<ActivePlatform, string> = {
   threads: 'https://www.threads.com/@user/post/...',
   x: 'https://x.com/user/status/...',
   linkedin: 'https://www.linkedin.com/posts/...',
+  tiktok: 'https://www.tiktok.com/@user/video/...',
+  youtube: 'https://www.youtube.com/watch?v=...',
 };
 
 const DEFAULT_PLACEHOLDER =
@@ -105,7 +111,7 @@ const FAQ_ITEMS = [
   {
     question: 'Which platforms and formats does Graborix support?',
     answer:
-      'Graborix downloads HD MP4 videos from public posts on Facebook, Instagram, Threads, X (Twitter), and LinkedIn. As a handy extra, you can also copy post captions and hashtags when available.',
+      'Graborix downloads HD MP4 videos from public posts on Facebook, Instagram, Threads, X (Twitter), LinkedIn, TikTok, and YouTube (including Shorts). You can also extract audio tracks (M4A/WAV) and copy post captions and hashtags when available.',
   },
   {
     question: 'Where are my downloaded files and history stored?',
@@ -125,7 +131,7 @@ const FAQ_ITEMS = [
   {
     question: 'How do I copy a video link from each platform?',
     answer:
-      'Open any public post on Facebook, Instagram, Threads, X (Twitter), or LinkedIn, tap the Share or three-dot menu icon, and choose Copy link. Then paste it into Graborix or tap Paste & Grab.',
+      'Open any public post on Facebook, Instagram, Threads, X (Twitter), LinkedIn, TikTok, or YouTube, tap the Share or three-dot menu icon, and choose Copy link. Then paste it into Graborix or tap Paste & Grab.',
   },
 ];
 
@@ -175,6 +181,7 @@ export default function App() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [recentExpanded, setRecentExpanded] = useState(false);
   const [globalDownloads, setGlobalDownloads] = useState(0);
+  const [lastRequestId, setLastRequestId] = useState<string | null>(null);
 
   const [pasteHint, setPasteHint] = useState(false);
   const [audioExtracting, setAudioExtracting] = useState<{ optionId: string; progress: AudioExtractionProgress } | null>(null);
@@ -258,6 +265,7 @@ export default function App() {
     setError(null);
     setResult(null);
     setThumbFailed(false);
+    setLastRequestId(null);
 
     try {
       const response = await fetch('/api/extract', {
@@ -268,9 +276,11 @@ export default function App() {
 
       const data = await response.json();
       if (!response.ok) {
+        if (data.requestId) setLastRequestId(data.requestId);
         throw new Error(data.error || 'Unable to extract media from this link.');
       }
 
+      if (data.requestId) setLastRequestId(data.requestId);
       setResult(data as ExtractionResponse);
     } catch (err: unknown) {
       const message =
@@ -815,6 +825,13 @@ export default function App() {
                 >
                   <AlertCircle className="w-4 h-4 shrink-0"/>
                   <span>{error}</span>
+                  {lastRequestId && (
+                    <span className="font-mono-tech text-[10px] ml-auto px-2 py-0.5 rounded"
+                      style={{ backgroundColor: 'rgba(255,255,255,0.2)', color: 'inherit' }}
+                    >
+                      {lastRequestId}
+                    </span>
+                  )}
                 </div>
               )}
             </div>
@@ -1621,7 +1638,7 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex sm:justify-end w-full sm:w-auto">
+          <div className="flex sm:justify-end w-full sm:w-auto flex-col sm:flex-row gap-2 items-end sm:items-center">
             <span
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-mono-tech ${SHADOW_SM}`}
               style={{
@@ -1634,6 +1651,11 @@ export default function App() {
                 {globalDownloads.toLocaleString('en-US')} videos downloaded globally
               </span>
             </span>
+            {lastRequestId && (
+              <span className="text-[10px] font-mono-tech px-2 py-1 rounded" style={{ color: 'var(--text-muted)' }}>
+                Request: {lastRequestId}
+              </span>
+            )}
           </div>
         </div>
       </footer>

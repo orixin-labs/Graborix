@@ -1,4 +1,4 @@
-import { ExtractionResponse, MediaOption } from './types';
+import { ExtractionResponse, MediaOption, MediaItem } from './types';
 
 const DESKTOP_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -114,6 +114,11 @@ async function tryInstagramEmbed(url: string): Promise<ExtractionResponse | null
       if (!res.ok) continue;
       const html = await res.text();
 
+      // Extract dimensions from video_versions
+      const dimMatch = html.match(/"video_versions":\[\{"type":\d+,"width":(\d+),"height":(\d+),/);
+      const width = dimMatch?.[1] ? parseInt(dimMatch[1]) : undefined;
+      const height = dimMatch?.[2] ? parseInt(dimMatch[2]) : undefined;
+
       const hdMatch =
         html.match(/"playable_url_quality_hd":"([^"]+)"/) ||
         html.match(/"video_url":"([^"]+)"/) ||
@@ -143,8 +148,25 @@ async function tryInstagramEmbed(url: string): Promise<ExtractionResponse | null
           format: 'mp4',
           kind: 'video',
           url: decodedVideoUrl,
+          width,
+          height,
+          resolution: width && height ? `${width}x${height}` : undefined,
         },
       ];
+
+      const mediaItems: MediaItem[] = [{
+        type: 'video',
+        url: decodedVideoUrl,
+        thumbnail: thumbMatch?.[1] ? decodeHtmlAndUnicode(thumbMatch[1]) : undefined,
+        width,
+        height,
+        formats: [{
+          quality: 'HD Original',
+          resolution: width && height ? `${width}x${height}` : undefined,
+          url: decodedVideoUrl,
+          ext: 'mp4',
+        }],
+      }];
 
       const sdMatch = html.match(/"playable_url":"([^"]+)"/);
       if (sdMatch?.[1]) {
@@ -156,6 +178,22 @@ async function tryInstagramEmbed(url: string): Promise<ExtractionResponse | null
             format: 'mp4',
             kind: 'video',
             url: decodedSd,
+            width,
+            height,
+            resolution: width && height ? `${width}x${height}` : undefined,
+          });
+          mediaItems.push({
+            type: 'video',
+            url: decodedSd,
+            thumbnail: thumbMatch?.[1] ? decodeHtmlAndUnicode(thumbMatch[1]) : undefined,
+            width,
+            height,
+            formats: [{
+              quality: 'SD Standard',
+              resolution: width && height ? `${width}x${height}` : undefined,
+              url: decodedSd,
+              ext: 'mp4',
+            }],
           });
         }
       }
@@ -179,6 +217,7 @@ async function tryInstagramEmbed(url: string): Promise<ExtractionResponse | null
         hashtags,
         thumbnail: thumbMatch?.[1] ? decodeHtmlAndUnicode(thumbMatch[1]) : undefined,
         options,
+        mediaItems: mediaItems.length > 0 ? mediaItems : undefined,
       };
     }
 
@@ -288,29 +327,71 @@ async function tryFacebookDesktopAndJson(url: string): Promise<ExtractionRespons
     if (!res.ok) return null;
     const html = await res.text();
 
+    // Extract dimensions from video JSON if available
+    const dimMatch = html.match(/"video_versions":\[\{"type":\d+,"width":(\d+),"height":(\d+),/);
+    const width = dimMatch?.[1] ? parseInt(dimMatch[1]) : undefined;
+    const height = dimMatch?.[2] ? parseInt(dimMatch[2]) : undefined;
+
     const hdMatch = html.match(/"browser_native_hd_url":"([^"]+)"/);
     const sdMatch = html.match(/"browser_native_sd_url":"([^"]+)"/);
 
     const options: MediaOption[] = [];
+    const mediaItems: MediaItem[] = [];
 
     if (hdMatch?.[1]) {
+      const decodedHd = decodeHtmlAndUnicode(hdMatch[1]);
       options.push({
         id: 'fb-hd',
         quality: 'HD (1080p / 720p)',
         format: 'mp4',
         kind: 'video',
-        url: decodeHtmlAndUnicode(hdMatch[1]),
+        url: decodedHd,
+        width,
+        height,
+        resolution: width && height ? `${width}x${height}` : undefined,
+      });
+      mediaItems.push({
+        type: 'video',
+        url: decodedHd,
+        thumbnail: undefined,
+        width,
+        height,
+        formats: [{
+          quality: 'HD (1080p / 720p)',
+          resolution: width && height ? `${width}x${height}` : undefined,
+          url: decodedHd,
+          ext: 'mp4',
+        }],
       });
     }
 
     if (sdMatch?.[1]) {
+      const decodedSd = decodeHtmlAndUnicode(sdMatch[1]);
       options.push({
         id: 'fb-sd',
         quality: 'SD (Standard)',
         format: 'mp4',
         kind: 'video',
-        url: decodeHtmlAndUnicode(sdMatch[1]),
+        url: decodedSd,
+        width,
+        height,
+        resolution: width && height ? `${width}x${height}` : undefined,
       });
+      if (decodedSd !== (hdMatch?.[1] ? decodeHtmlAndUnicode(hdMatch[1]) : '')) {
+        mediaItems.push({
+          type: 'video',
+          url: decodedSd,
+          thumbnail: undefined,
+          width,
+          height,
+          formats: [{
+            quality: 'SD (Standard)',
+            resolution: width && height ? `${width}x${height}` : undefined,
+            url: decodedSd,
+            ext: 'mp4',
+          }],
+        });
+      }
     }
 
     if (options.length === 0) return null;
@@ -344,6 +425,7 @@ async function tryFacebookDesktopAndJson(url: string): Promise<ExtractionRespons
       hashtags,
       thumbnail: ogImageMatch?.[1] ? decodeHtmlAndUnicode(ogImageMatch[1]) : undefined,
       options,
+      mediaItems: mediaItems.length > 0 ? mediaItems : undefined,
     };
   } catch {
     return null;
@@ -422,8 +504,14 @@ export async function extractLinkedInPost(url: string): Promise<ExtractionRespon
     if (!res.ok) return null;
     const html = await res.text();
 
+    // Extract dimensions from video sources if available
+    const dimMatch = html.match(/"width":(\d+),"height":(\d+)/);
+    const width = dimMatch?.[1] ? parseInt(dimMatch[1]) : undefined;
+    const height = dimMatch?.[2] ? parseInt(dimMatch[2]) : undefined;
+
     const sourcesMatch = html.match(/data-sources=["'](\[[^\]]+\])["']/i);
     const options: MediaOption[] = [];
+    const mediaItems: MediaItem[] = [];
 
     if (sourcesMatch?.[1]) {
       const decodedJson = decodeHtmlAndUnicode(sourcesMatch[1]);
@@ -431,6 +519,8 @@ export async function extractLinkedInPost(url: string): Promise<ExtractionRespon
         src?: string;
         type?: string;
         'data-bitrate'?: number;
+        width?: number;
+        height?: number;
       }>;
 
       const mp4Sources = sources
@@ -439,12 +529,30 @@ export async function extractLinkedInPost(url: string): Promise<ExtractionRespon
 
       mp4Sources.forEach((srcItem, idx) => {
         if (srcItem.src) {
+          const itemWidth = srcItem.width || width;
+          const itemHeight = srcItem.height || height;
           options.push({
             id: `li-mp4-${idx}`,
             quality: idx === 0 ? 'HD Original' : 'SD Standard',
             format: 'mp4',
             kind: 'video',
             url: decodeHtmlAndUnicode(srcItem.src),
+            width: itemWidth,
+            height: itemHeight,
+            resolution: itemWidth && itemHeight ? `${itemWidth}x${itemHeight}` : undefined,
+          });
+          mediaItems.push({
+            type: 'video',
+            url: decodeHtmlAndUnicode(srcItem.src),
+            thumbnail: undefined,
+            width: itemWidth,
+            height: itemHeight,
+            formats: [{
+              quality: idx === 0 ? 'HD Original' : 'SD Standard',
+              resolution: itemWidth && itemHeight ? `${itemWidth}x${itemHeight}` : undefined,
+              url: decodeHtmlAndUnicode(srcItem.src),
+              ext: 'mp4',
+            }],
           });
         }
       });
@@ -459,6 +567,22 @@ export async function extractLinkedInPost(url: string): Promise<ExtractionRespon
           format: 'mp4',
           kind: 'video',
           url: decodeHtmlAndUnicode(directLicdn[0]),
+          width,
+          height,
+          resolution: width && height ? `${width}x${height}` : undefined,
+        });
+        mediaItems.push({
+          type: 'video',
+          url: decodeHtmlAndUnicode(directLicdn[0]),
+          thumbnail: undefined,
+          width,
+          height,
+          formats: [{
+            quality: 'HD Original',
+            resolution: width && height ? `${width}x${height}` : undefined,
+            url: decodeHtmlAndUnicode(directLicdn[0]),
+            ext: 'mp4',
+          }],
         });
       }
     }
@@ -489,6 +613,7 @@ export async function extractLinkedInPost(url: string): Promise<ExtractionRespon
       hashtags: extractHashtags(caption),
       thumbnail: thumbMeta?.[1] ? decodeHtmlAndUnicode(thumbMeta[1]) : undefined,
       options,
+      mediaItems: mediaItems.length > 0 ? mediaItems : undefined,
     };
   } catch {
     return null;

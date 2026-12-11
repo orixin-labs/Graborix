@@ -5,10 +5,13 @@ import {
   resolveRedirectUrl,
   decodeHtmlAndUnicode,
 } from './metaParser';
-import { ExtractionResponse, MediaOption, SupportedPlatform } from './types';
+import { ExtractionResponse, MediaOption, MediaItem, SupportedPlatform } from './types';
 
 interface Env {
   COBALT_FALLBACK_URL?: string;
+  VPS_ENGINE_URL?: string;
+  VPS_ENGINE_SECRET?: string;
+  GRABORIX_TELEMETRY?: KVNamespace;
 }
 
 const USER_AGENT =
@@ -23,7 +26,84 @@ const THREADS_IPHONE_UA =
 const THREADS_CRAWLER_UA =
   'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)';
 
+function generateRequestId(): string {
+  return `gx-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+async function recordTelemetry(
+  telemetry: KVNamespace | undefined,
+  data: {
+    dateKey: string;
+    platform: SupportedPlatform;
+    tier: 'edge' | 'hf' | 'vps' | 'cache';
+    status: 'success' | 'failure';
+    latencyMs: number;
+    requestId: string;
+  }
+): Promise<void> {
+  if (!telemetry) return;
+
+  try {
+    const dailyKey = `telemetry:daily:${data.dateKey}`;
+    const allTimeKey = 'telemetry:alltime';
+    const recentKey = 'telemetry:recent';
+
+    const [dailyRaw, allTimeRaw, recentRaw] = await Promise.all([
+      telemetry.get(dailyKey, 'json'),
+      telemetry.get(allTimeKey, 'json'),
+      telemetry.get(recentKey, 'json'),
+    ]);
+
+    const daily = (dailyRaw as any) || { requests: 0, successes: 0, failures: 0, byPlatform: {}, byTier: {} };
+    const allTime = (allTimeRaw as any) || { requests: 0, successes: 0, failures: 0, byPlatform: {}, byTier: {} };
+    const recent = (recentRaw as any) || [];
+
+    const platform = data.platform;
+    const tier = data.tier;
+
+    const inc = (obj: any, key: string) => {
+      obj[key] = (obj[key] || 0) + 1;
+    };
+
+    daily.requests += 1;
+    allTime.requests += 1;
+    if (data.status === 'success') {
+      daily.successes += 1;
+      allTime.successes += 1;
+    } else {
+      daily.failures += 1;
+      allTime.failures += 1;
+    }
+    inc(daily.byPlatform, platform);
+    inc(allTime.byPlatform, platform);
+    inc(daily.byTier, tier);
+    inc(allTime.byTier, tier);
+
+    recent.unshift({
+      timestamp: Date.now(),
+      requestId: data.requestId,
+      platform,
+      tier,
+      status: data.status,
+      latencyMs: data.latencyMs,
+    });
+    if (recent.length > 20) recent.pop();
+
+    await Promise.all([
+      telemetry.put(dailyKey, JSON.stringify(daily), { expirationTtl: 86400 * 7 }),
+      telemetry.put(allTimeKey, JSON.stringify(allTime)),
+      telemetry.put(recentKey, JSON.stringify(recent)),
+    ]);
+  } catch {
+    // Telemetry failures should never affect the main request
+  }
+}
+
 export const onRequestPost: PagesFunction<Env> = async (context) => {
+  const startTime = Date.now();
+  const requestId = generateRequestId();
+  const dateKey = new Date().toISOString().split('T')[0];
+
   try {
     const body = (await context.request.json()) as {
       url?: string;
@@ -33,7 +113,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     const platform = body.platform || 'unknown';
 
     if (!targetUrl) {
-      return jsonResponse({ error: 'Please provide a valid media URL.' }, 400);
+      return jsonResponse({ error: 'Please provide a valid media URL.', requestId }, 400);
     }
 
     // 1. Check Cloudflare Edge Cache (1-hour TTL) to prevent upstream rate limits
@@ -44,13 +124,21 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     const cachedMatch = await cache.match(cacheKey);
     if (cachedMatch) {
       const cachedPayload = (await cachedMatch.json()) as ExtractionResponse;
-      return jsonResponse({ ...cachedPayload, cached: true }, 200);
+      const response = jsonResponse({ ...cachedPayload, cached: true, requestId }, 200);
+      context.waitUntil(recordTelemetry(context.env.GRABORIX_TELEMETRY, {
+        dateKey,
+        platform,
+        tier: 'cache',
+        status: 'success',
+        latencyMs: Date.now() - startTime,
+        requestId,
+      }));
+      return response;
     }
 
     // Normalize the target URL: resolve share links and strip tracking parameters
     let cleanTargetUrl = targetUrl;
     if (platform === 'threads') {
-      // Always resolve the canonical post URL first (handles /share/ short links)
       cleanTargetUrl = await resolveThreadsUrl(targetUrl);
     } else if (platform === 'instagram') {
       if (/\/share\//i.test(cleanTargetUrl)) {
@@ -64,6 +152,10 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       cleanTargetUrl = cleanTargetUrl.split('?')[0];
     } else if (platform === 'vimeo') {
       cleanTargetUrl = cleanTargetUrl.split('?')[0];
+    } else if (platform === 'tiktok') {
+      cleanTargetUrl = cleanTargetUrl.split('?')[0];
+    } else if (platform === 'youtube') {
+      cleanTargetUrl = cleanTargetUrl.split('?')[0];
     }
 
     // Canonical URL handed to the external fallback: always resolved, never a /share/ link
@@ -71,7 +163,6 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     if (platform === 'vimeo') {
       fallbackUrl = canonicalVimeoUrl(cleanTargetUrl) || cleanTargetUrl;
     }
-    // For threads, cleanTargetUrl is already the resolved clean threads.net post URL from resolveThreadsUrl()
 
     const debug: Record<string, unknown> = {
       platform,
@@ -79,14 +170,17 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       fallbackUrl,
       edgeStatus: 'idle',
       cobaltStatus: context.env.COBALT_FALLBACK_URL ? 'skipped' : 'not-configured',
+      vpsStatus: context.env.VPS_ENGINE_URL ? 'skipped' : 'not-configured',
     };
 
     const edgeDebug: EdgeDebug = {};
 
     let result: ExtractionResponse | null = null;
+    let resolvedTier: 'edge' | 'hf' | 'vps' = 'edge';
 
-    // Attempt native edge extraction first. Any timeout or network error is swallowed
-    // so the Hugging Face fallback below can take over.
+    // =====================================================================
+    // TIER 1: Edge Extraction
+    // =====================================================================
     try {
       if (platform === 'linkedin') {
         result = await extractLinkedInPost(cleanTargetUrl);
@@ -98,6 +192,11 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
         result = await extractThreads(cleanTargetUrl);
       } else if (platform === 'facebook' || platform === 'instagram') {
         result = await extractMetaMedia(cleanTargetUrl, platform);
+      } else if (platform === 'tiktok') {
+        result = await extractTikTok(cleanTargetUrl);
+      } else if (platform === 'youtube') {
+        // YouTube is handled by fallbacks (no edge extractor)
+        result = null;
       }
     } catch {
       result = null;
@@ -109,10 +208,12 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
         ? 'ok'
         : 'empty';
 
-    // Fall back to the Hugging Face engine whenever native extraction failed, timed out,
-    // returned a network error, or produced empty/login-walled HTML.
+    // =====================================================================
+    // TIER 2: Hugging Face (Cobalt) Fallback
+    // =====================================================================
     if ((!result || result.options.length === 0) && context.env.COBALT_FALLBACK_URL) {
       debug.cobaltStatus = 'running';
+      resolvedTier = 'hf';
 
       // For threads, ONLY pass the canonical threads.net post URL (never /share/ links)
       // yt-dlp's generic extractor triggers 429 on Threads; we surface a clean error.
@@ -130,28 +231,60 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       // return a clean 422 instead of propagating the raw error.
       if (platform === 'threads' && (!result || result.options.length === 0)) {
         debug.cobaltStatus = 'empty';
-        return jsonResponse(
+        const errorResponse = jsonResponse(
           {
             error:
               'Could not extract video from this Threads post right now. Confirm the post is public and contains a video.',
             debug,
+            requestId,
           },
           422
         );
+        context.waitUntil(recordTelemetry(context.env.GRABORIX_TELEMETRY, {
+          dateKey,
+          platform,
+          tier: 'hf',
+          status: 'failure',
+          latencyMs: Date.now() - startTime,
+          requestId,
+        }));
+        return errorResponse;
       }
 
       debug.cobaltStatus = result && result.options.length > 0 ? 'ok' : 'empty';
     }
 
+    // =====================================================================
+    // TIER 3: VPS Engine Fallback (if configured)
+    // =====================================================================
+    if ((!result || result.options.length === 0) && context.env.VPS_ENGINE_URL) {
+      debug.vpsStatus = 'running';
+      resolvedTier = 'vps';
+
+      result = await extractViaVpsEngine(cleanTargetUrl, context.env.VPS_ENGINE_URL, context.env.VPS_ENGINE_SECRET);
+
+      debug.vpsStatus = result && result.options.length > 0 ? 'ok' : 'empty';
+    }
+
     if (!result || result.options.length === 0) {
-      return jsonResponse(
+      const errorResponse = jsonResponse(
         {
           error:
             'Could not extract a downloadable video stream. Confirm the post is public and contains a video.',
           debug,
+          requestId,
         },
         422
       );
+      context.waitUntil(recordTelemetry(context.env.GRABORIX_TELEMETRY, {
+        dateKey,
+        platform,
+        tier: resolvedTier,
+        status: 'failure',
+        latencyMs: Date.now() - startTime,
+        requestId,
+      }));
+      return errorResponse;
     }
 
     // Deduplicate options by URL so identical streams never produce duplicate buttons
@@ -162,26 +295,333 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       return true;
     });
 
+    // Enrich mediaItems with dimensions if not already present
+    if (result.mediaItems && result.mediaItems.length > 0) {
+      result.mediaItems = result.mediaItems.map((item) => enrichMediaItem(item, result!.options));
+    } else if (result.options.length > 0) {
+      // Create mediaItems from options if not present (backward compatibility)
+      result.mediaItems = result.options.map((opt, idx) => ({
+        type: opt.kind === 'video' ? 'video' : 'image' as 'video' | 'image',
+        url: opt.url,
+        thumbnail: result.thumbnail,
+        width: opt.width,
+        height: opt.height,
+        formats: [{
+          quality: opt.quality,
+          resolution: opt.resolution,
+          url: opt.url,
+          ext: opt.format,
+        }],
+      }));
+    }
+
     // Route thumbnails through our proxy if hosted on Meta CDNs to avoid CORP blocking
     if (result.thumbnail && shouldProxyThumbnail(result.thumbnail)) {
       result.thumbnail = `/api/stream?url=${encodeURIComponent(result.thumbnail)}&inline=1`;
     }
 
-    const response = jsonResponse(result, 200, {
+    // Proxy mediaItems thumbnails too
+    if (result.mediaItems) {
+      result.mediaItems = result.mediaItems.map((item) => ({
+        ...item,
+        thumbnail: item.thumbnail && shouldProxyThumbnail(item.thumbnail)
+          ? `/api/stream?url=${encodeURIComponent(item.thumbnail)}&inline=1`
+          : item.thumbnail,
+      }));
+    }
+
+    const finalResponse = jsonResponse({ ...result, requestId }, 200, {
       'Cache-Control': 'public, max-age=3600',
     });
 
-    context.waitUntil(cache.put(cacheKey, response.clone()));
+    context.waitUntil(cache.put(cacheKey, finalResponse.clone()));
+    context.waitUntil(recordTelemetry(context.env.GRABORIX_TELEMETRY, {
+      dateKey,
+      platform,
+      tier: resolvedTier,
+      status: 'success',
+      latencyMs: Date.now() - startTime,
+      requestId,
+    }));
 
-    return response;
+    return finalResponse;
   } catch {
-    return jsonResponse(
-      { error: 'Upstream platform did not respond in time. Try again shortly.' },
+    const errorResponse = jsonResponse(
+      { error: 'Upstream platform did not respond in time. Try again shortly.', requestId },
       500
     );
+    context.waitUntil(recordTelemetry(context.env.GRABORIX_TELEMETRY, {
+      dateKey,
+      platform: 'unknown',
+      tier: 'edge',
+      status: 'failure',
+      latencyMs: Date.now() - startTime,
+      requestId,
+    }));
+    return errorResponse;
   }
 };
 
+function enrichMediaItem(item: MediaItem, options: MediaOption[]): MediaItem {
+  const matchingOption = options.find((o) => o.url === item.url);
+  if (matchingOption) {
+    return {
+      ...item,
+      width: item.width || matchingOption.width,
+      height: item.height || matchingOption.height,
+      formats: item.formats?.map((fmt) => ({
+        ...fmt,
+        resolution: fmt.resolution || matchingOption.resolution,
+      })) || (matchingOption.width && matchingOption.height ? [{
+        quality: matchingOption.quality,
+        resolution: matchingOption.resolution || `${matchingOption.width}x${matchingOption.height}`,
+        url: matchingOption.url,
+        ext: matchingOption.format,
+      }] : undefined),
+    };
+  }
+  return item;
+}
+
+// =====================================================================
+// TikTok Extraction (Tier 1 - Edge)
+// =====================================================================
+async function extractTikTok(url: string): Promise<ExtractionResponse | null> {
+  try {
+    // Extract video ID from various TikTok URL formats
+    const videoIdMatch = url.match(/(?:tiktok\.com\/(?:@[\w.]+\/video\/|v\/|t\/|embed\/)?|vm\.tiktok\.com\/|vt\.tiktok\.com\/)(\d+)/i);
+    if (!videoIdMatch) return null;
+
+    const apiUrl = `https://www.tikwm.com/api/?url=${encodeURIComponent(url)}&hd=1`;
+    const res = await fetch(apiUrl, {
+      headers: {
+        'User-Agent': USER_AGENT,
+        Accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(15000),
+    });
+
+    if (!res.ok) return null;
+    const data = (await res.json()) as any;
+
+    if (!data.data || data.code !== 0) return null;
+
+    const videoData = data.data;
+    const options: MediaOption[] = [];
+    const mediaItems: MediaItem[] = [];
+
+    // HD video (watermark-free)
+    if (videoData.hdplay) {
+      options.push({
+        id: 'tiktok-hd',
+        quality: 'HD (No Watermark)',
+        format: 'mp4',
+        kind: 'video',
+        url: videoData.hdplay,
+        width: videoData.width,
+        height: videoData.height,
+        resolution: videoData.width && videoData.height ? `${videoData.width}x${videoData.height}` : undefined,
+      });
+      mediaItems.push({
+        type: 'video',
+        url: videoData.hdplay,
+        thumbnail: videoData.cover,
+        width: videoData.width,
+        height: videoData.height,
+        formats: [{
+          quality: 'HD (No Watermark)',
+          resolution: videoData.width && videoData.height ? `${videoData.width}x${videoData.height}` : undefined,
+          url: videoData.hdplay,
+          ext: 'mp4',
+        }],
+      });
+    }
+
+    // Standard video (with watermark)
+    if (videoData.play && videoData.play !== videoData.hdplay) {
+      options.push({
+        id: 'tiktok-sd',
+        quality: 'SD (With Watermark)',
+        format: 'mp4',
+        kind: 'video',
+        url: videoData.play,
+        width: videoData.width,
+        height: videoData.height,
+        resolution: videoData.width && videoData.height ? `${videoData.width}x${videoData.height}` : undefined,
+      });
+    }
+
+    // Audio
+    if (videoData.music) {
+      options.push({
+        id: 'tiktok-audio',
+        quality: 'Original Audio',
+        format: 'm4a',
+        kind: 'audio',
+        url: videoData.music,
+      });
+    }
+
+    // Carousel images
+    if (videoData.images && Array.isArray(videoData.images) && videoData.images.length > 0) {
+      videoData.images.forEach((imgUrl: string, idx: number) => {
+        options.push({
+          id: `tiktok-img-${idx}`,
+          quality: `Image ${idx + 1}`,
+          format: 'mp4', // using mp4 as placeholder for image download
+          kind: 'image' as any,
+          url: imgUrl,
+        });
+        mediaItems.push({
+          type: 'image',
+          url: imgUrl,
+          thumbnail: imgUrl,
+          formats: [{
+            quality: `Image ${idx + 1}`,
+            url: imgUrl,
+            ext: 'jpg',
+          }],
+        });
+      });
+    }
+
+    if (options.length === 0) return null;
+
+    const title = videoData.title || 'TikTok Video';
+    const author = videoData.author?.unique_id ? `@${videoData.author.unique_id}` : undefined;
+
+    return {
+      platform: 'tiktok',
+      title,
+      author,
+      caption: title,
+      hashtags: extractHashtags(title),
+      thumbnail: videoData.cover,
+      options,
+      mediaItems: mediaItems.length > 0 ? mediaItems : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+// =====================================================================
+// VPS Engine Fallback (Tier 3)
+// =====================================================================
+async function extractViaVpsEngine(
+  url: string,
+  engineUrl: string,
+  secret?: string
+): Promise<ExtractionResponse | null> {
+  const baseUrl = engineUrl.replace(/\/$/, '');
+
+  try {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    };
+    if (secret) {
+      headers['X-Engine-Secret'] = secret;
+    }
+
+    const callRes = await fetch(`${baseUrl}/extract`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ url }),
+      signal: AbortSignal.timeout(60000),
+    });
+
+    if (!callRes.ok) return null;
+    const resultObj = (await callRes.json()) as any;
+
+    if (!resultObj || resultObj.error) return null;
+
+    const options: MediaOption[] = [];
+    const mediaItems: MediaItem[] = [];
+
+    // Handle formats array (yt-dlp style)
+    if (Array.isArray(resultObj.formats) && resultObj.formats.length > 0) {
+      for (const fmt of resultObj.formats) {
+        if (!fmt.url) continue;
+        const isAudio = fmt.vcodec === 'none' || fmt.acodec !== 'none' && fmt.vcodec === 'none';
+        const height = fmt.height || fmt.resolution?.match(/(\d+)x/)?.[1];
+        const width = fmt.width || fmt.resolution?.match(/x(\d+)/)?.[1];
+
+        options.push({
+          id: `vps-${fmt.format_id || options.length}`,
+          quality: fmt.quality || fmt.format_note || (isAudio ? 'Audio' : `${height || '?'}p`),
+          format: isAudio ? 'm4a' : 'mp4',
+          kind: isAudio ? 'audio' : 'video',
+          url: fmt.url,
+          width: width ? parseInt(width) : undefined,
+          height: height ? parseInt(height) : undefined,
+          resolution: height && width ? `${width}x${height}` : fmt.resolution,
+          ext: isAudio ? 'm4a' : 'mp4',
+        });
+
+        if (!isAudio) {
+          mediaItems.push({
+            type: 'video',
+            url: fmt.url,
+            thumbnail: resultObj.thumbnail,
+            width: width ? parseInt(width) : undefined,
+            height: height ? parseInt(height) : undefined,
+            formats: [{
+              quality: fmt.quality || fmt.format_note || `${height || '?'}p`,
+              resolution: height && width ? `${width}x${height}` : fmt.resolution,
+              url: fmt.url,
+              ext: 'mp4',
+            }],
+          });
+        }
+      }
+    }
+
+    // Handle single URL responses
+    if (options.length === 0 && resultObj.url) {
+      const isAudio = resultObj.ext === 'm4a' || resultObj.ext === 'mp3';
+      options.push({
+        id: 'vps-best',
+        quality: isAudio ? 'Audio Track' : 'HD Original',
+        format: isAudio ? (resultObj.ext || 'm4a') : 'mp4',
+        kind: isAudio ? 'audio' : 'video',
+        url: resultObj.url,
+        ext: isAudio ? 'm4a' : 'mp4',
+      });
+    }
+
+    if (options.length === 0) return null;
+
+    return {
+      platform: resultObj.platform || detectPlatformFromUrl(url),
+      title: resultObj.title || 'Extracted Video',
+      author: resultObj.author,
+      caption: resultObj.title || '',
+      hashtags: extractHashtags(resultObj.title || ''),
+      thumbnail: resultObj.thumbnail,
+      options,
+      mediaItems: mediaItems.length > 0 ? mediaItems : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function detectPlatformFromUrl(url: string): SupportedPlatform {
+  if (/tiktok\.com/i.test(url)) return 'tiktok';
+  if (/youtube\.com|youtu\.be/i.test(url)) return 'youtube';
+  if (/instagram\.com/i.test(url)) return 'instagram';
+  if (/threads\.(?:net|com)/i.test(url)) return 'threads';
+  if (/facebook\.com|fb\.watch/i.test(url)) return 'facebook';
+  if (/x\.com|twitter\.com/i.test(url)) return 'x';
+  if (/linkedin\.com/i.test(url)) return 'linkedin';
+  if (/vimeo\.com/i.test(url)) return 'vimeo';
+  return 'unknown';
+}
+
+// =====================================================================
+// Threads URL Resolution
+// =====================================================================
 async function resolveThreadsUrl(inputUrl: string): Promise<string> {
   const normalize = (u: string) =>
     u
@@ -193,17 +633,14 @@ async function resolveThreadsUrl(inputUrl: string): Promise<string> {
 
   const normalizedInput = normalize(inputUrl);
 
-  // If it's already a canonical post URL, return normalized
   if (/threads\.(?:net|com)\/@[^/]+\/post\//i.test(normalizedInput)) {
     return normalizedInput;
   }
 
-  // If it's a /share/{code} link, try resolving via threads.com/share first
   const shareMatch = normalizedInput.match(/threads\.(?:net|com)\/share\/([\w-]+)/i);
   if (shareMatch) {
     const code = shareMatch[1];
 
-    // Try threads.com/share/{code} first (Meta now redirects threads.net/share -> threads.com/share -> canonical post)
     for (const baseDomain of ['www.threads.com', 'www.threads.net']) {
       for (const ua of [THREADS_CRAWLER_UA, THREADS_MOBILE_UA, THREADS_IPHONE_UA]) {
         try {
@@ -220,7 +657,6 @@ async function resolveThreadsUrl(inputUrl: string): Promise<string> {
           const candidates: string[] = [];
           if (res.url) candidates.push(res.url);
 
-          // Some /share/ links answer with HTML meta-refresh or og:url instead of an HTTP redirect
           try {
             const html = await res.text();
 
@@ -235,10 +671,8 @@ async function resolveThreadsUrl(inputUrl: string): Promise<string> {
               html.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["']/i);
             if (canonical?.[1]) candidates.push(canonical[1]);
           } catch {
-            // Ignore body-read failures and fall back to res.url
           }
 
-          // Prefer a canonical .../post/... URL over the raw /share/ short link
           for (const candidate of candidates) {
             const normalized = normalize(decodeHtmlAndUnicode(candidate));
             if (normalized && /threads\.net\/@[^/]+\/post\//i.test(normalized)) {
@@ -252,13 +686,11 @@ async function resolveThreadsUrl(inputUrl: string): Promise<string> {
             }
           }
         } catch {
-          // Try next UA or domain
         }
       }
     }
   }
 
-  // Fallback: try the original input URL with crawler UA
   try {
     const res = await fetch(inputUrl, {
       method: 'GET',
@@ -286,7 +718,6 @@ async function resolveThreadsUrl(inputUrl: string): Promise<string> {
         html.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["']/i);
       if (canonical?.[1]) candidates.push(canonical[1]);
     } catch {
-      // Ignore body-read failures
     }
 
     for (const candidate of candidates) {
@@ -302,7 +733,6 @@ async function resolveThreadsUrl(inputUrl: string): Promise<string> {
       }
     }
   } catch {
-    // Fall through to the normalized input
   }
 
   return normalizedInput;
@@ -337,14 +767,11 @@ async function extractVimeo(
   if (!idMatch) return null;
   const videoId = idMatch[1];
 
-  // 0. oEmbed yields the exact player iframe src (preserves any ?h= privacy hash) + metadata
   const oembed = await fetchVimeoOembed(videoId, edgeDebug);
 
-  // 1. Richest source: the player page embeds window.playerConfig / var config
   const fromPlayer = await extractVimeoFromPlayerPage(videoId, oembed, edgeDebug);
   if (fromPlayer) return fromPlayer;
 
-  // 2. Fallback: the /config JSON endpoint (a signed config_url is preferred)
   const fromConfig = await extractVimeoFromConfig(videoId, oembed);
   if (fromConfig) return fromConfig;
 
@@ -403,21 +830,18 @@ async function extractVimeoFromPlayerPage(
 
     const html = await res.text();
 
-    // (a) window.playerConfig / var config
     const configJson = extractPlayerConfigJson(html);
     if (configJson) {
       const built = buildVimeoResult(configJson, oembed);
       if (built) return built;
     }
 
-    // (b) signed "config_url" embedded in the player HTML (bypasses /config IP blocks)
     const signedConfigUrl = extractVimeoConfigUrl(html);
     if (signedConfigUrl) {
       const built = await fetchVimeoSignedConfig(signedConfigUrl, oembed);
       if (built) return built;
     }
 
-    // (c) raw "progressive":[ ... ] JSON array via regex
     const built = buildVimeoResultFromProgressiveJson(html, oembed);
     if (built) return built;
 
@@ -476,7 +900,6 @@ async function extractVimeoFromConfig(
   videoId: string,
   oembed?: VimeoMeta | null
 ): Promise<ExtractionResponse | null> {
-  // Direct player config is always attempted; a signed config_url from the page is preferred.
   const candidateConfigUrls = [`https://player.vimeo.com/video/${videoId}/config`];
 
   try {
@@ -498,7 +921,6 @@ async function extractVimeoFromConfig(
       }
     }
   } catch {
-    // Fall back to the direct player config URL
   }
 
   for (const configUrl of candidateConfigUrls) {
@@ -556,11 +978,13 @@ function buildVimeoResult(data: any, meta?: VimeoMeta | null): ExtractionRespons
           format: 'mp4',
           kind: 'video',
           url: file.url,
+          width: file.width,
+          height: file.height,
+          resolution: file.width && file.height ? `${file.width}x${file.height}` : undefined,
         });
       }
     });
 
-  // Some newer uploads only expose a progressive_redirect rendition URL
   if (
     options.length === 0 &&
     typeof files.progressive_redirect === 'string' &&
@@ -575,7 +999,6 @@ function buildVimeoResult(data: any, meta?: VimeoMeta | null): ExtractionRespons
     });
   }
 
-  // Scan the serialized config for progressive_redirect/playback/.../rendition/... URLs
   if (options.length === 0) {
     const serialized = JSON.stringify(data);
     const seen = new Set<string>();
@@ -614,9 +1037,11 @@ function buildVimeoResult(data: any, meta?: VimeoMeta | null): ExtractionRespons
   };
 }
 
+// =====================================================================
+// Threads Extraction
+// =====================================================================
 async function extractThreads(url: string): Promise<ExtractionResponse | null> {
   try {
-    // Normalize threads.com -> threads.net for embed/fallback endpoints and strip tracking params
     const normalized = url
       .replace(/threads\.com/i, 'threads.net')
       .replace(/[?&](xmt|slof)=[^&]*/gi, '')
@@ -632,9 +1057,7 @@ async function extractThreads(url: string): Promise<ExtractionResponse | null> {
       return null;
     }
 
-    // =====================================================================
-    // VECTOR A: Direct /embed endpoint — Most reliable on Edge
-    // =====================================================================
+    // VECTOR A: Direct /embed endpoint
     const embedHeaders = {
       'User-Agent': USER_AGENT,
       Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
@@ -665,19 +1088,14 @@ async function extractThreads(url: string): Promise<ExtractionResponse | null> {
       }
     }
 
-    // =====================================================================
-    // VECTOR B: Threads GraphQL with multi-doc_id rotation
-    // =====================================================================
-    // Convert shortcode to numeric postID via base64 alphabet decoding
+    // VECTOR B: Threads GraphQL
     const postId = threadsShortcodeToMediaId(shortcode);
     if (postId) {
       const gqlResult = await queryThreadsGraphQL(postId, user, shortcode, normalized);
       if (gqlResult) return gqlResult;
     }
 
-    // =====================================================================
-    // VECTOR C: Canonical post HTML JSON blobs (script type="application/json" data-sjs)
-    // =====================================================================
+    // VECTOR C: Canonical post HTML
     for (const baseDomain of ['www.threads.com', 'www.threads.net']) {
       try {
         const postUrl = `https://${baseDomain}/@${user}/post/${shortcode}`;
@@ -706,10 +1124,6 @@ async function extractThreads(url: string): Promise<ExtractionResponse | null> {
   }
 }
 
-/**
- * Converts a Threads/Instagram shortcode (e.g. "DgiWnmwDcOo") into the numeric
- * media id using the standard base64 alphabet. Avoids scraping post_id from blocked HTML.
- */
 function threadsShortcodeToMediaId(shortcode: string): string | null {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
   if (!shortcode) return null;
@@ -754,6 +1168,17 @@ function buildThreadsResult(
     url: videoUrl,
   }));
 
+  const mediaItems: MediaItem[] = videoUrls.map((videoUrl, idx) => ({
+    type: 'video' as const,
+    url: videoUrl,
+    thumbnail: thumbMatch || undefined,
+    formats: [{
+      quality: idx === 0 ? 'HD Original' : `Video ${idx + 1}`,
+      url: videoUrl,
+      ext: 'mp4',
+    }],
+  }));
+
   return {
     platform: 'threads',
     title,
@@ -762,6 +1187,7 @@ function buildThreadsResult(
     hashtags,
     thumbnail: thumbMatch || undefined,
     options,
+    mediaItems: mediaItems.length > 0 ? mediaItems : undefined,
   };
 }
 
@@ -796,17 +1222,14 @@ function extractThreadsThumbnailFromMedia(media: any): string | null {
 }
 
 function extractThreadsThumbnail(html: string): string | null {
-  // Top-level media cover
   const topLevel = html.match(/"image_versions2":\{"candidates":\[\{"url":"([^"]+)"/);
   if (topLevel?.[1]) return decodeHtmlAndUnicode(topLevel[1]);
 
-  // Carousel: first item's cover
   const carousel = html.match(
     /"carousel_media":\[\{"image_versions2":\{"candidates":\[\{"url":"([^"]+)"/
   );
   if (carousel?.[1]) return decodeHtmlAndUnicode(carousel[1]);
 
-  // Open Graph fallback
   const og = html.match(
     /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i
   );
@@ -828,11 +1251,9 @@ function extractThreadsVideoUrls(html: string): string[] {
     }
   };
 
-  // Pre-decode the HTML once to catch escaped JSON payloads
   const decodedHtml = decodeHtmlAndUnicode(html);
 
   const collect = (source: string) => {
-    // Collect every "video_versions":[ ... ] group so multi-video carousels are preserved
     const arrayRegex = /"video_versions":\[(.*?)\]/g;
     let arrayMatch: RegExpExecArray | null;
     while ((arrayMatch = arrayRegex.exec(source)) !== null) {
@@ -843,7 +1264,6 @@ function extractThreadsVideoUrls(html: string): string[] {
       }
     }
 
-    // Direct keys used by Threads payloads
     for (const m of source.matchAll(/"video_url":"([^"]+)"/g)) push(m[1]);
     for (const m of source.matchAll(/"playable_url_quality_hd":"([^"]+)"/g)) push(m[1]);
     for (const m of source.matchAll(/"playable_url":"([^"]+)"/g)) push(m[1]);
@@ -852,11 +1272,9 @@ function extractThreadsVideoUrls(html: string): string[] {
     for (const m of source.matchAll(/"browser_native_sd_url":"([^"]+)"/g)) push(m[1]);
     for (const m of source.matchAll(/"url":"(https:\\\/\\\/[^"]+\.mp4[^"]*)"/g)) push(m[1]);
 
-    // <video src="..."> tags
     for (const m of source.matchAll(/<video[^>]+src=["']([^"']+)["']/gi)) push(m[1]);
   };
 
-  // Explicitly parse <script type="application/json" data-sjs> blocks first
   const scriptRegex = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
   let scriptMatch: RegExpExecArray | null;
   while ((scriptMatch = scriptRegex.exec(decodedHtml)) !== null) {
@@ -866,11 +1284,9 @@ function extractThreadsVideoUrls(html: string): string[] {
     }
   }
 
-  // Scan both raw and decoded HTML for maximum coverage
   collect(html);
   collect(decodedHtml);
 
-  // og:video / twitter:player:stream last resort
   const ogVideo =
     decodedHtml.match(
       /<meta[^>]+property=["']og:video:secure_url["'][^>]+content=["']([^"']+)["']/i
@@ -886,14 +1302,6 @@ function extractThreadsVideoUrls(html: string): string[] {
   return urls;
 }
 
-function extractThreadsPostId(html: string): string | null {
-  const match =
-    html.match(/"post_id":"(\d+)"/) ||
-    html.match(/"media_id":"(\d+)"/) ||
-    html.match(/"postId":"(\d+)"/);
-  return match?.[1] || null;
-}
-
 async function queryThreadsGraphQL(
   postId: string,
   username: string,
@@ -901,7 +1309,6 @@ async function queryThreadsGraphQL(
   normalized: string
 ): Promise<ExtractionResponse | null> {
   try {
-    // Obtain a fresh `lsd` token from the specific post page
     const pageRes = await fetch(`https://www.threads.com/@${username}/post/${shortcode}`, {
       headers: {
         'User-Agent': USER_AGENT,
@@ -919,7 +1326,6 @@ async function queryThreadsGraphQL(
 
     const variables = JSON.stringify({ postID: postId });
 
-    // Rotate through known active doc_id values
     const docIds = [
       '25460088156920903',
       '7448594591874178',
@@ -979,6 +1385,9 @@ async function queryThreadsGraphQL(
   }
 }
 
+// =====================================================================
+// X (Twitter) Extraction
+// =====================================================================
 async function extractX(url: string): Promise<ExtractionResponse | null> {
   const idMatch = url.match(/status(?:es)?\/(\d+)/i);
   if (!idMatch) return null;
@@ -1014,7 +1423,6 @@ async function extractX(url: string): Promise<ExtractionResponse | null> {
     };
   });
 
-  // Add audio-only option from lowest-bitrate MP4 stream for fast audio saving
   if (mp4Variants.length > 0) {
     const lightestStream = mp4Variants[mp4Variants.length - 1];
     options.push({
@@ -1029,6 +1437,17 @@ async function extractX(url: string): Promise<ExtractionResponse | null> {
   const caption = data?.text || '';
   const author = data?.user?.screen_name ? `@${data.user.screen_name}` : undefined;
 
+  const mediaItems: MediaItem[] = mp4Variants.map((v: any, idx: number) => ({
+    type: 'video' as const,
+    url: v.url,
+    thumbnail: data?.mediaDetails?.[0]?.media_url_https,
+    formats: [{
+      quality: idx === 0 ? 'HD (Highest)' : `SD (${Math.round((v.bitrate || 0) / 1000)} kbps)`,
+      url: v.url,
+      ext: 'mp4',
+    }],
+  }));
+
   return {
     platform: 'x',
     title: caption ? caption.slice(0, 75) : 'X Video Post',
@@ -1037,9 +1456,13 @@ async function extractX(url: string): Promise<ExtractionResponse | null> {
     hashtags: extractHashtags(caption),
     thumbnail: data?.mediaDetails?.[0]?.media_url_https,
     options,
+    mediaItems: mediaItems.length > 0 ? mediaItems : undefined,
   };
 }
 
+// =====================================================================
+// Hugging Face / Cobalt Fallback
+// =====================================================================
 async function extractViaExternalFallback(
   url: string,
   fallbackBaseUrl?: string
@@ -1096,7 +1519,6 @@ async function extractViaExternalFallback(
 
     const options: MediaOption[] = [];
 
-    // Cobalt-style response: status "tunnel" / "redirect" carries a single direct URL
     if (resultObj.status === 'tunnel' || resultObj.status === 'redirect') {
       if (resultObj.url) {
         options.push({
@@ -1109,7 +1531,6 @@ async function extractViaExternalFallback(
       }
     }
 
-    // Cobalt-style response: status "picker" carries multiple selectable items
     if (resultObj.status === 'picker' && Array.isArray(resultObj.picker)) {
       resultObj.picker.forEach((item: any, idx: number) => {
         if (item?.url) {
@@ -1125,7 +1546,6 @@ async function extractViaExternalFallback(
       });
     }
 
-    // Gradio-style response: explicit formats array
     if (options.length === 0 && Array.isArray(resultObj.formats) && resultObj.formats.length > 0) {
       resultObj.formats.slice(0, 3).forEach((fmt: any, idx: number) => {
         if (fmt.url) {
@@ -1140,7 +1560,6 @@ async function extractViaExternalFallback(
       });
     }
 
-    // Last resort: a single top-level URL
     if (options.length === 0 && resultObj.url) {
       options.push({
         id: 'hf-best',
@@ -1165,7 +1584,11 @@ async function extractViaExternalFallback(
             ? 'vimeo'
             : /x\.com|twitter\.com/i.test(url)
               ? 'x'
-              : 'facebook';
+              : /tiktok\.com/i.test(url)
+                ? 'tiktok'
+                : /youtube\.com|youtu\.be/i.test(url)
+                  ? 'youtube'
+                  : 'facebook';
 
     const title = resultObj.title || 'Extracted Video';
 
