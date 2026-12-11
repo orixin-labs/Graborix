@@ -3,6 +3,7 @@ interface Env {
   COBALT_FALLBACK_URL?: string;
   VPS_ENGINE_URL?: string;
   GRABORIX_TELEMETRY?: KVNamespace;
+  GRABORIX_KV?: KVNamespace;
 }
 
 interface TelemetryAllTime {
@@ -51,13 +52,21 @@ function isAuthorized(request: Request, env: Env): boolean {
   const cfAccessEmail = request.headers.get('Cf-Access-Authenticated-User-Email');
   if (cfAccessEmail) return true;
 
-  const authHeader = request.headers.get('Authorization');
-  if (authHeader && env.ADMIN_SECRET) {
-    const token = authHeader.replace('Bearer ', '');
-    if (token === env.ADMIN_SECRET) return true;
+  const adminSecret = (env.ADMIN_SECRET || '').trim();
+  if (adminSecret) {
+    const authHeader = request.headers.get('Authorization');
+    if (authHeader) {
+      const token = authHeader.replace('Bearer ', '').trim();
+      if (token === adminSecret) return true;
+    }
+    const xAdminToken = request.headers.get('X-Admin-Token');
+    if (xAdminToken) {
+      const token = xAdminToken.trim();
+      if (token === adminSecret) return true;
+    }
   }
 
-  if (isLocalhost && !env.ADMIN_SECRET) return true;
+  if (isLocalhost && !adminSecret) return true;
 
   return false;
 }
@@ -89,13 +98,13 @@ async function checkEngineHealth(url?: string, timeoutMs = 4000): Promise<Engine
 
 export const onRequestGet: PagesFunction<Env> = async (context) => {
   if (!isAuthorized(context.request, context.env)) {
-    return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+    return new Response(JSON.stringify({ error: 'Invalid admin token' }), {
       status: 401,
       headers: { 'Content-Type': 'application/json' },
     });
   }
 
-  const telemetry = context.env.GRABORIX_TELEMETRY;
+  const telemetry = context.env.GRABORIX_TELEMETRY || context.env.GRABORIX_KV;
   const todayKey = `telemetry:daily:${new Date().toISOString().split('T')[0]}`;
 
   try {

@@ -117,6 +117,8 @@ export default function GrabmasterDashboard({ onBack }: GrabmasterDashboardProps
   const [tokenValid, setTokenValid] = useState(false);
   const [showTokenInput, setShowTokenInput] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   useEffect(() => {
     const savedToken = sessionStorage.getItem('grabmaster_admin_token');
@@ -126,34 +128,57 @@ export default function GrabmasterDashboard({ onBack }: GrabmasterDashboardProps
     }
   }, []);
 
-  const fetchStats = async () => {
-    if (!tokenValid && !showTokenInput) return;
+  const fetchStats = async (isUnlockAttempt = false) => {
+    if (!tokenValid && !showTokenInput && !isUnlockAttempt) return;
     setLoading(true);
+    if (isUnlockAttempt) setVerifying(true);
     setError(null);
+    setAuthError(null);
     try {
       const headers: Record<string, string> = {};
       if (adminToken) {
         headers['Authorization'] = `Bearer ${adminToken}`;
+        headers['X-Admin-Token'] = adminToken;
       }
       const res = await fetch('/api/admin/stats', { headers });
       if (res.status === 401) {
         setTokenValid(false);
         setShowTokenInput(true);
-        setError('Invalid or missing admin token');
+        const msg = 'Invalid ADMIN_SECRET or unauthorized response (HTTP 401)';
+        if (isUnlockAttempt) {
+          setAuthError(msg);
+        } else {
+          setError(msg);
+        }
         return;
       }
-      if (!res.ok) throw new Error('Failed to fetch stats');
+      if (!res.ok) {
+        const msg = `Invalid ADMIN_SECRET or unauthorized response (HTTP ${res.status})`;
+        if (isUnlockAttempt) {
+          setAuthError(msg);
+        } else {
+          setError(msg);
+        }
+        return;
+      }
       const data = await res.json();
       setStats(data);
       if (adminToken && !tokenValid) {
         sessionStorage.setItem('grabmaster_admin_token', adminToken);
         setTokenValid(true);
         setShowTokenInput(false);
+        setAuthError(null);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to fetch stats');
+      const msg = err instanceof Error ? err.message : 'Failed to fetch stats';
+      if (isUnlockAttempt) {
+        setAuthError(msg);
+      } else {
+        setError(msg);
+      }
     } finally {
       setLoading(false);
+      setVerifying(false);
     }
   };
 
@@ -167,8 +192,10 @@ export default function GrabmasterDashboard({ onBack }: GrabmasterDashboardProps
 
   const handleTokenSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (adminToken.trim()) {
-      fetchStats();
+    const trimmed = adminToken.trim();
+    if (trimmed) {
+      setAdminToken(trimmed);
+      fetchStats(true);
     }
   };
 
@@ -196,12 +223,33 @@ export default function GrabmasterDashboard({ onBack }: GrabmasterDashboardProps
                 style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
               />
             </div>
+            {authError && (
+              <div
+                role="alert"
+                className="rounded-xl border px-3 py-2 text-sm text-center"
+                style={{
+                  borderColor: 'rgba(220, 38, 38, 0.25)',
+                  backgroundColor: 'rgba(220, 38, 38, 0.08)',
+                  color: 'rgb(220, 38, 38)',
+                }}
+              >
+                {authError}
+              </div>
+            )}
             <button
               type="submit"
-              className="w-full py-2.5 rounded-lg font-semibold text-white"
+              disabled={verifying}
+              className="w-full py-2.5 rounded-lg font-semibold text-white disabled:opacity-50"
               style={{ backgroundColor: 'var(--accent-primary)' }}
             >
-              Unlock Dashboard
+              {verifying ? (
+                <span className="flex items-center justify-center gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Verifying...
+                </span>
+              ) : (
+                'Unlock Dashboard'
+              )}
             </button>
           </form>
           <p className="text-xs text-center text-muted-foreground mt-4">
@@ -236,12 +284,33 @@ export default function GrabmasterDashboard({ onBack }: GrabmasterDashboardProps
                 style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
               />
             </div>
+            {authError && (
+              <div
+                role="alert"
+                className="rounded-xl border px-3 py-2 text-sm text-center"
+                style={{
+                  borderColor: 'rgba(220, 38, 38, 0.25)',
+                  backgroundColor: 'rgba(220, 38, 38, 0.08)',
+                  color: 'rgb(220, 38, 38)',
+                }}
+              >
+                {authError}
+              </div>
+            )}
             <button
               type="submit"
-              className="w-full py-2.5 rounded-lg font-semibold text-white"
+              disabled={verifying}
+              className="w-full py-2.5 rounded-lg font-semibold text-white disabled:opacity-50"
               style={{ backgroundColor: 'var(--accent-primary)' }}
             >
-              Unlock Dashboard
+              {verifying ? (
+                <span className="flex items-center justify-center gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Verifying...
+                </span>
+              ) : (
+                'Unlock Dashboard'
+              )}
             </button>
           </form>
         </div>
@@ -336,7 +405,7 @@ export default function GrabmasterDashboard({ onBack }: GrabmasterDashboardProps
           <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={fetchStats}
+              onClick={() => fetchStats(false)}
               disabled={loading}
               className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium cursor-pointer transition-opacity disabled:opacity-50 ${SHADOW_SM}`}
               style={{
