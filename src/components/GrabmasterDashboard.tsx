@@ -2,17 +2,17 @@ import React, { useEffect, useState } from 'react';
 import {
   Activity,
   AlertCircle,
-  ArrowUpRight,
+  ArrowLeft,
   BarChart2,
   CheckCircle,
   ChevronDown,
   ChevronUp,
   Download,
-  ExternalLink,
   Globe,
   Loader2,
   Lock,
   RefreshCw,
+  Search,
   Server,
   Shield,
   TrendingUp,
@@ -43,6 +43,7 @@ interface RecentLogEntry {
   tier: string;
   status: 'success' | 'failure';
   latencyMs: number;
+  errorReason?: string;
 }
 
 interface EngineHealth {
@@ -105,6 +106,8 @@ interface GrabmasterDashboardProps {
   onBack: () => void;
 }
 
+type LogFilter = 'all' | 'success' | 'failure';
+
 export default function GrabmasterDashboard({ onBack }: GrabmasterDashboardProps) {
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     if (typeof window === 'undefined') return 'light';
@@ -119,6 +122,8 @@ export default function GrabmasterDashboard({ onBack }: GrabmasterDashboardProps
   const [autoRefresh, setAutoRefresh] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [logFilter, setLogFilter] = useState<LogFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
     const savedToken = sessionStorage.getItem('grabmaster_admin_token');
@@ -197,6 +202,13 @@ export default function GrabmasterDashboard({ onBack }: GrabmasterDashboardProps
       setAdminToken(trimmed);
       fetchStats(true);
     }
+  };
+
+  const handleLock = () => {
+    sessionStorage.removeItem('grabmaster_admin_token');
+    setAdminToken('');
+    setTokenValid(false);
+    setShowTokenInput(true);
   };
 
   if (!tokenValid && !showTokenInput) {
@@ -330,10 +342,8 @@ export default function GrabmasterDashboard({ onBack }: GrabmasterDashboardProps
 
   const getStatusBadge = (status: 'success' | 'failure') => (
     <span
-      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-        status === 'success'
-          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400'
-          : 'bg-rose-100 text-rose-800 dark:bg-rose-900/30 dark:text-rose-400'
+      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold text-white ${
+        status === 'success' ? 'bg-emerald-600' : 'bg-rose-600'
       }`}
     >
       {status === 'success' ? <CheckCircle className="w-3 h-3" /> : <XCircle className="w-3 h-3" />}
@@ -343,13 +353,22 @@ export default function GrabmasterDashboard({ onBack }: GrabmasterDashboardProps
 
   const getTierBadge = (tier: string) => (
     <span
-      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium"
-      style={{
-        backgroundColor: `${TIER_COLORS[tier] || '#6B7280'}15`,
-        color: TIER_COLORS[tier] || '#6B7280',
-      }}
+      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold text-white"
+      style={{ backgroundColor: TIER_COLORS[tier] || '#6B7280' }}
     >
       {TIER_LABELS[tier] || tier}
+    </span>
+  );
+
+  const getPlatformBadge = (platform: string) => (
+    <span
+      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-semibold"
+      style={{
+        backgroundColor: `${PLATFORM_COLORS[platform] || '#6B7280'}15`,
+        color: PLATFORM_COLORS[platform] || '#6B7280',
+      }}
+    >
+      {PLATFORM_LABELS[platform] || platform}
     </span>
   );
 
@@ -375,9 +394,15 @@ export default function GrabmasterDashboard({ onBack }: GrabmasterDashboardProps
     </div>
   );
 
+  const filteredLogs = stats?.recentLogs.filter((log) => {
+    if (logFilter !== 'all' && log.status !== logFilter) return false;
+    if (searchQuery && !log.requestId.toLowerCase().includes(searchQuery.toLowerCase())) return false;
+    return true;
+  }) || [];
+
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-900" style={{ backgroundColor: 'var(--bg-page)' }}>
-      {/* Header */}
+      {/* Compact Single-Row Header */}
       <header
         className="sticky top-0 z-30 border-b backdrop-blur-md"
         style={{
@@ -385,131 +410,134 @@ export default function GrabmasterDashboard({ onBack }: GrabmasterDashboardProps
           backgroundColor: theme === 'light' ? 'rgba(255, 255, 255, 0.86)' : 'rgba(21, 26, 36, 0.86)',
         }}
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <button
-            type="button"
-            onClick={onBack}
-            className="flex items-center gap-2.5 cursor-pointer"
-          >
-            <ArrowUpRight className="w-5 h-5" />
-            <span className="font-bold text-base">Back to Tool</span>
-          </button>
-
-          <div className="flex-1 flex items-center justify-center">
-            <h1 className="text-lg font-bold tracking-tight flex items-center gap-2">
-              <Shield className="w-5 h-5" style={{ color: 'var(--accent-primary)' }} />
-              Graborix Ops Control (<code className="text-xs px-1.5 py-0.5 rounded font-mono" style={{ backgroundColor: 'var(--bg-well)' }}>/grabmaster</code>)
-            </h1>
+        <div className="max-w-7xl mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-2">
+          {/* Left: Back button + Title + Badge */}
+          <div className="flex items-center gap-2.5 flex-1 min-w-0">
+            <button
+              type="button"
+              onClick={onBack}
+              className="flex items-center gap-1.5 shrink-0 cursor-pointer p-1.5 rounded-lg hover:bg-[var(--bg-well)] transition-colors"
+              aria-label="Back to tool"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span className="hidden sm:inline font-semibold text-sm">Back to Tool</span>
+            </button>
+            <div className="flex items-center gap-1.5 whitespace-nowrap overflow-hidden">
+              <Shield className="w-4 h-4 shrink-0" style={{ color: 'var(--accent-primary)' }} />
+              <h1 className="text-sm sm:text-base font-bold tracking-tight truncate">Graborix Ops</h1>
+              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded shrink-0" style={{ backgroundColor: 'var(--bg-well)', color: 'var(--text-muted)' }}>/grabmaster</span>
+            </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          {/* Right: Refresh, Auto-toggle, Lock */}
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => fetchStats(false)}
               disabled={loading}
-              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium cursor-pointer transition-opacity disabled:opacity-50 ${SHADOW_SM}`}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-opacity disabled:opacity-50 ${SHADOW_SM}`}
               style={{
                 backgroundColor: 'var(--bg-surface)',
                 color: 'var(--text-primary)',
                 border: '1px solid var(--border-subtle)',
               }}
             >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-              <span>Refresh</span>
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline">Refresh</span>
             </button>
 
-            <label className="inline-flex items-center gap-2 cursor-pointer text-sm">
-              <input
-                type="checkbox"
-                checked={autoRefresh}
-                onChange={(e) => setAutoRefresh(e.target.checked)}
-                className="w-4 h-4 rounded border accent-sky-500 focus:ring-2 focus:ring-sky-500/20"
-                style={{ borderColor: 'var(--border-subtle)' }}
+            {/* Custom pill toggle for Auto (30s) */}
+            <button
+              type="button"
+              onClick={() => setAutoRefresh((prev) => !prev)}
+              className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 transition-colors focus:outline-none focus:ring-2 focus:ring-sky-500/20 ${SHADOW_SM}`}
+              style={{
+                backgroundColor: autoRefresh ? 'var(--accent-primary)' : 'var(--bg-surface)',
+                borderColor: autoRefresh ? 'var(--accent-primary)' : 'var(--border-subtle)',
+              }}
+              role="switch"
+              aria-checked={autoRefresh}
+              aria-label="Auto refresh every 30 seconds"
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${SHADOW_SM} ${autoRefresh ? 'translate-x-6' : 'translate-x-1'}`}
               />
-              <span className="text-muted-foreground">Auto (30s)</span>
-            </label>
+            </button>
+            <span className="hidden sm:inline text-xs text-muted-foreground">Auto (30s)</span>
 
-            {showTokenInput && (
-              <button
-                type="button"
-                onClick={() => {
-                  sessionStorage.removeItem('grabmaster_admin_token');
-                  setAdminToken('');
-                  setTokenValid(false);
-                  setShowTokenInput(false);
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium cursor-pointer"
-                style={{ color: 'var(--text-muted)' }}
-              >
-                <Unlock className="w-4 h-4" />
-                <span>Logout</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={handleLock}
+              className="inline-flex items-center justify-center p-1.5 rounded-lg cursor-pointer text-muted-foreground hover:text-foreground transition-colors"
+              aria-label="Lock dashboard"
+            >
+              <Lock className="w-4 h-4" />
+            </button>
           </div>
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+      <main className="max-w-7xl mx-auto px-3 sm:px-4 py-4 space-y-4">
         {error && (
           <div
             role="alert"
-            className="rounded-xl border px-4 py-3 flex items-center gap-3 text-sm"
+            className="rounded-xl border px-3 py-2.5 flex items-center gap-2.5 text-sm"
             style={{
               borderColor: 'rgba(220, 38, 38, 0.25)',
               backgroundColor: 'rgba(220, 38, 38, 0.08)',
               color: 'var(--text-primary)',
             }}
           >
-            <AlertCircle className="w-5 h-5 shrink-0" style={{ color: 'rgb(220, 38, 38)' }} />
+            <AlertCircle className="w-4 h-4 shrink-0" style={{ color: 'rgb(220, 38, 38)' }} />
             <span>{error}</span>
           </div>
         )}
 
-        {/* KPI Cards */}
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {/* KPI Cards - 2x2 on mobile, 4 on lg */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <KPICard
             label="Total Extractions"
             value={stats?.allTime.requests.toLocaleString() || '0'}
-            icon={<Download className="w-5 h-5" />}
+            icon={<Download className="w-4 h-4" />}
             trend={stats ? `+${stats.today.requests} today` : undefined}
             trendUp
           />
           <KPICard
             label="Success Rate"
             value={`${stats?.successRate.toFixed(2) || '0'}%`}
-            icon={<CheckCircle className="w-5 h-5" />}
+            icon={<CheckCircle className="w-4 h-4" />}
             trend={stats ? `${stats.allTime.successes}/${stats.allTime.requests} successful` : undefined}
             trendUp
           />
           <KPICard
             label="Today's Requests"
             value={stats?.today.requests.toLocaleString() || '0'}
-            icon={<Activity className="w-5 h-5" />}
-            trend={stats ? `${stats.today.successes} success, ${stats.today.failures} failed` : undefined}
+            icon={<Activity className="w-4 h-4" />}
+            trend={stats ? `${stats.today.successes} ok, ${stats.today.failures} fail` : undefined}
             trendUp={stats ? stats.today.failures === 0 : true}
           />
           <KPICard
             label="Avg Latency"
             value={`${stats?.avgLatencyMs || '0'}ms`}
-            icon={<TrendingUp className="w-5 h-5" />}
-            trend="Based on recent 20 requests"
+            icon={<TrendingUp className="w-4 h-4" />}
+            trend="Last 20 requests"
             trendUp={stats ? stats.avgLatencyMs < 5000 : true}
           />
         </div>
 
         {/* Platform Breakdown & Tier Distribution */}
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid gap-3 lg:grid-cols-2">
           <PlatformBreakdownCard allTime={stats?.allTime.byPlatform || {}} today={stats?.today.byPlatform || {}} />
           <TierDistributionCard allTime={stats?.allTime.byTier || {}} today={stats?.today.byTier || {}} />
         </div>
 
         {/* Engine Health */}
-        <div className={`rounded-2xl p-5 ${SHADOW_MD}`} style={{ backgroundColor: 'var(--bg-surface)' }}>
-          <h3 className="text-sm font-semibold mb-4 flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
+        <div className={`rounded-2xl p-4 ${SHADOW_MD}`} style={{ backgroundColor: 'var(--bg-surface)' }}>
+          <h3 className="text-sm font-semibold mb-3 flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
             <Server className="w-4 h-4" />
             Engine Health Status
           </h3>
-          <div className="flex flex-col sm:flex-row gap-4">
+          <div className="flex flex-col sm:flex-row gap-3">
             {stats && [
               getEngineHealthBadge(stats.engineHealth.cobalt, 'Hugging Face (Cobalt)'),
               getEngineHealthBadge(stats.engineHealth.vps, 'AWS VPS Engine'),
@@ -517,67 +545,145 @@ export default function GrabmasterDashboard({ onBack }: GrabmasterDashboardProps
           </div>
         </div>
 
-        {/* Recent Logs Table */}
+        {/* Recent Logs with Filter Bar */}
         <div className={`rounded-2xl ${SHADOW_MD} overflow-hidden`} style={{ backgroundColor: 'var(--bg-surface)' }}>
-          <div className="p-5 border-b" style={{ borderColor: 'var(--border-subtle)' }}>
-            <h3 className="text-sm font-semibold flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
-              <BarChart2 className="w-4 h-4" />
-              Recent Extraction Logs (Last 20)
-            </h3>
+          <div className="p-4 border-b" style={{ borderColor: 'var(--border-subtle)' }}>
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <h3 className="text-sm font-semibold flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
+                <BarChart2 className="w-4 h-4" />
+                Recent Extraction Logs (Last 20)
+              </h3>
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+                {/* Filter Pills */}
+                <div className="inline-flex items-center gap-1 p-0.5 rounded-lg" style={{ backgroundColor: 'var(--bg-well)' }}>
+                  {(['all', 'success', 'failure'] as LogFilter[]).map((filter) => (
+                    <button
+                      key={filter}
+                      type="button"
+                      onClick={() => setLogFilter(filter)}
+                      className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all ${
+                        logFilter === filter
+                          ? 'bg-white text-slate-900 dark:bg-slate-800 dark:text-white shadow-sm'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {filter === 'all' ? 'All' : filter === 'success' ? 'Success' : 'Failed'}
+                    </button>
+                  ))}
+                </div>
+                {/* Search Input */}
+                <div className="relative flex-1 max-w-xs">
+                  <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
+                  <input
+                    type="text"
+                    placeholder="Search Request ID..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                    style={{
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-primary)',
+                      backgroundColor: 'var(--bg-surface)',
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+
+          {/* Desktop Table */}
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full text-xs">
               <thead>
-                <tr className="text-left text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                  <th className="p-3 px-4">Timestamp</th>
-                  <th className="p-3 px-4">Request ID</th>
-                  <th className="p-3 px-4">Platform</th>
-                  <th className="p-3 px-4">Tier</th>
-                  <th className="p-3 px-4">Status</th>
-                  <th className="p-3 px-4">Latency</th>
+                <tr className="text-left text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                  <th className="p-2.5 px-3">Timestamp</th>
+                  <th className="p-2.5 px-3">Request ID</th>
+                  <th className="p-2.5 px-3">Platform</th>
+                  <th className="p-2.5 px-3">Tier</th>
+                  <th className="p-2.5 px-3">Status</th>
+                  <th className="p-2.5 px-3">Latency</th>
+                  <th className="p-2.5 px-3">Error</th>
                 </tr>
               </thead>
               <tbody>
-                {stats?.recentLogs.length === 0 ? (
+                {filteredLogs.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
-                      No recent extraction logs
+                    <td colSpan={7} className="px-3 py-6 text-center text-muted-foreground">
+                      No logs match the current filter
                     </td>
                   </tr>
                 ) : (
-                  stats?.recentLogs.map((log, idx) => (
+                  filteredLogs.map((log, idx) => (
                     <tr
                       key={idx}
                       className="border-t"
                       style={{ borderColor: 'var(--border-subtle)' }}
                     >
-                      <td className="p-3 px-4 font-mono text-xs text-muted-foreground whitespace-nowrap">
+                      <td className="p-2.5 px-3 font-mono text-[10px] text-muted-foreground whitespace-nowrap">
                         {formatTimestamp(log.timestamp)}
                       </td>
-                      <td className="p-3 px-4 font-mono text-xs" style={{ color: 'var(--text-secondary)' }}>
+                      <td className="p-2.5 px-3 font-mono text-[10px]" style={{ color: 'var(--text-secondary)' }}>
                         {log.requestId}
                       </td>
-                      <td className="p-3 px-4">
-                        <span
-                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-semibold"
-                          style={{
-                            backgroundColor: `${PLATFORM_COLORS[log.platform] || '#6B7280'}15`,
-                            color: PLATFORM_COLORS[log.platform] || '#6B7280',
-                          }}
-                        >
-                          {PLATFORM_LABELS[log.platform] || log.platform}
-                        </span>
-                      </td>
-                      <td className="p-3 px-4">{getTierBadge(log.tier)}</td>
-                      <td className="p-3 px-4">{getStatusBadge(log.status)}</td>
-                      <td className="p-3 px-4 font-mono text-xs" style={{ color: 'var(--text-secondary)' }}>
+                      <td className="p-2.5 px-3">{getPlatformBadge(log.platform)}</td>
+                      <td className="p-2.5 px-3">{getTierBadge(log.tier)}</td>
+                      <td className="p-2.5 px-3">{getStatusBadge(log.status)}</td>
+                      <td className="p-2.5 px-3 font-mono text-[10px]" style={{ color: 'var(--text-secondary)' }}>
                         {log.latencyMs}ms
+                      </td>
+                      <td className="p-2.5 px-3 font-mono text-[10px] text-rose-600 dark:text-rose-400 max-w-xs truncate">
+                        {log.errorReason || '—'}
                       </td>
                     </tr>
                   ))
                 )}
               </tbody>
             </table>
+          </div>
+
+          {/* Mobile Stacked Cards */}
+          <div className="md:hidden p-3 space-y-3">
+            {filteredLogs.length === 0 ? (
+              <div className="text-center text-muted-foreground py-6 text-sm">
+                No logs match the current filter
+              </div>
+            ) : (
+              filteredLogs.map((log, idx) => (
+                <div
+                  key={idx}
+                  className="rounded-xl p-3 border"
+                  style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-well)' }}
+                >
+                  {/* Line 1: Platform + Status + Latency */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      {getPlatformBadge(log.platform)}
+                      {getStatusBadge(log.status)}
+                    </div>
+                    <span className="font-mono text-[10px] text-muted-foreground whitespace-nowrap">
+                      {log.latencyMs}ms
+                    </span>
+                  </div>
+                  {/* Line 2: Request ID + Tier + Timestamp + Error */}
+                  <div className="flex flex-col gap-1.5 mt-2 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-mono text-[10px] text-secondary flex-1 min-w-0 truncate">
+                        {log.requestId}
+                      </span>
+                      {getTierBadge(log.tier)}
+                      <span className="font-mono text-[10px] text-muted-foreground whitespace-nowrap">
+                        {formatTimestamp(log.timestamp)}
+                      </span>
+                    </div>
+                    {log.errorReason && (
+                      <div className="text-[10px] text-rose-600 dark:text-rose-400 font-mono leading-relaxed">
+                        {log.errorReason}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
       </main>
@@ -599,20 +705,20 @@ function KPICard({
   trendUp?: boolean | null;
 }) {
   return (
-    <div className={`rounded-2xl p-5 ${SHADOW_MD}`} style={{ backgroundColor: 'var(--bg-surface)' }}>
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-xs font-medium text-muted-foreground">{label}</p>
-          <p className="text-2xl sm:text-3xl font-bold mt-1" style={{ color: 'var(--text-primary)' }}>{value}</p>
+    <div className={`rounded-2xl p-4 ${SHADOW_MD}`} style={{ backgroundColor: 'var(--bg-surface)' }}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-[10px] font-medium text-muted-foreground truncate">{label}</p>
+          <p className="text-xl font-bold mt-0.5" style={{ color: 'var(--text-primary)' }}>{value}</p>
           {trend && (
-            <p className={`text-xs mt-1.5 flex items-center gap-1 ${trendUp ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
-              {trendUp ? <TrendingUp className="w-3 h-3" /> : <TrendingUp className="w-3 h-3 rotate-180" />}
+            <p className={`text-[10px] mt-1 flex items-center gap-1 ${trendUp ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+              {trendUp ? <TrendingUp className="w-2.5 h-2.5" /> : <TrendingUp className="w-2.5 h-2.5 rotate-180" />}
               {trend}
             </p>
           )}
         </div>
         <div
-          className="p-3 rounded-xl shrink-0"
+          className="p-2 rounded-xl shrink-0"
           style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent-ink)' }}
         >
           {icon}
@@ -630,31 +736,27 @@ function PlatformBreakdownCard({
   today: Record<string, number>;
 }) {
   const totalAllTime = Object.values(allTime).reduce((a, b) => a + b, 0);
-  const totalToday = Object.values(today).reduce((a, b) => a + b, 0);
 
   return (
-    <div className={`rounded-2xl p-5 ${SHADOW_MD}`} style={{ backgroundColor: 'var(--bg-surface)' }}>
-      <h3 className="text-sm font-semibold mb-4 flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
+    <div className={`rounded-2xl p-4 ${SHADOW_MD}`} style={{ backgroundColor: 'var(--bg-surface)' }}>
+      <h3 className="text-sm font-semibold mb-3 flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
         <Globe className="w-4 h-4" />
         Platform Breakdown
       </h3>
-      <div className="space-y-3">
+      <div className="space-y-2.5">
         {PLATFORMS.map((platform) => {
           const allTimeCount = allTime[platform] || 0;
           const todayCount = today[platform] || 0;
           const percentage = totalAllTime > 0 ? ((allTimeCount / totalAllTime) * 100).toFixed(1) : '0';
           return (
             <div key={platform} className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
-                  <span
-                    className="w-2.5 h-2.5 rounded-full"
-                    style={{ backgroundColor: PLATFORM_COLORS[platform] }}
-                  />
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="flex items-center gap-1.5" style={{ color: 'var(--text-primary)' }}>
+                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: PLATFORM_COLORS[platform] }} />
                   {PLATFORM_LABELS[platform]}
                 </span>
-                <span className="font-mono text-muted-foreground">
-                  {allTimeCount.toLocaleString()} ({percentage}%)
+                <span className="font-mono text-muted-foreground whitespace-nowrap">
+                  {allTimeCount.toLocaleString()} ({percentage}%){todayCount > 0 ? ` (+${todayCount})` : ''}
                 </span>
               </div>
               <div className="h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--bg-well)' }}>
@@ -666,11 +768,6 @@ function PlatformBreakdownCard({
                   }}
                 />
               </div>
-              {todayCount > 0 && (
-                <p className="text-[11px] text-emerald-600 dark:text-emerald-400">
-                  +{todayCount} today
-                </p>
-              )}
             </div>
           );
         })}
@@ -690,28 +787,25 @@ function TierDistributionCard({
   const totalAllTime = Object.values(allTime).reduce((a, b) => a + b, 0);
 
   return (
-    <div className={`rounded-2xl p-5 ${SHADOW_MD}`} style={{ backgroundColor: 'var(--bg-surface)' }}>
-      <h3 className="text-sm font-semibold mb-4 flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
+    <div className={`rounded-2xl p-4 ${SHADOW_MD}`} style={{ backgroundColor: 'var(--bg-surface)' }}>
+      <h3 className="text-sm font-semibold mb-3 flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
         <Activity className="w-4 h-4" />
         Tier Distribution
       </h3>
-      <div className="space-y-3">
+      <div className="space-y-2.5">
         {tiers.map((tier) => {
           const allTimeCount = allTime[tier] || 0;
           const todayCount = today[tier] || 0;
           const percentage = totalAllTime > 0 ? ((allTimeCount / totalAllTime) * 100).toFixed(1) : '0';
           return (
             <div key={tier} className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
-                  <span
-                    className="w-2.5 h-2.5 rounded-full"
-                    style={{ backgroundColor: TIER_COLORS[tier] }}
-                  />
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="flex items-center gap-1.5" style={{ color: 'var(--text-primary)' }}>
+                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: TIER_COLORS[tier] }} />
                   {TIER_LABELS[tier]}
                 </span>
-                <span className="font-mono text-muted-foreground">
-                  {allTimeCount.toLocaleString()} ({percentage}%)
+                <span className="font-mono text-muted-foreground whitespace-nowrap">
+                  {allTimeCount.toLocaleString()} ({percentage}%){todayCount > 0 ? ` (+${todayCount})` : ''}
                 </span>
               </div>
               <div className="h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--bg-well)' }}>
@@ -723,11 +817,6 @@ function TierDistributionCard({
                   }}
                 />
               </div>
-              {todayCount > 0 && (
-                <p className="text-[11px] text-emerald-600 dark:text-emerald-400">
-                  +{todayCount} today
-                </p>
-              )}
             </div>
           );
         })}

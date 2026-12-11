@@ -29,6 +29,7 @@ interface RecentLogEntry {
   tier: string;
   status: 'success' | 'failure';
   latencyMs: number;
+  errorReason?: string;
 }
 
 interface EngineHealth {

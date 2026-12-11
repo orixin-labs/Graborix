@@ -60,6 +60,7 @@ import { trackEvent, AnalyticsEvents } from './lib/analytics';
 import { BrandLogo, PlatformLogo } from './components/PlatformLogos';
 import DownloadLogPage from './components/DownloadLogPage';
 import GrabmasterDashboard from './components/GrabmasterDashboard';
+import LegalPages from './components/LegalPages';
 
 const SHADOW_SM =
   'shadow-[0px_2px_3px_-1px_rgba(0,0,0,0.1),0px_1px_0px_0px_rgba(25,28,33,0.02),0px_0px_0px_1px_rgba(25,28,33,0.08)]';
@@ -143,7 +144,8 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
-type Route = 'home' | 'log' | 'grabmaster';
+type LegalRoute = 'how-to' | 'terms' | 'privacy' | 'dmca' | 'about' | 'contact';
+type Route = 'home' | 'log' | 'grabmaster' | LegalRoute;
 
 export default function App() {
   const [theme, setTheme] = useState<'dark' | 'light'>(() => getSavedTheme());
@@ -152,6 +154,12 @@ export default function App() {
     const path = window.location.pathname;
     if (path === '/grabmaster') return 'grabmaster';
     if (path.startsWith('/log')) return 'log';
+    if (path.startsWith('/how-to')) return 'how-to';
+    if (path.startsWith('/terms')) return 'terms';
+    if (path.startsWith('/privacy')) return 'privacy';
+    if (path.startsWith('/dmca')) return 'dmca';
+    if (path.startsWith('/about')) return 'about';
+    if (path.startsWith('/contact')) return 'contact';
     return 'home';
   });
 
@@ -253,13 +261,18 @@ export default function App() {
   }, []);
 
   const navigate = (next: Route) => {
-    if (next === 'log') {
-      window.history.pushState({}, '', '/log');
-    } else if (next === 'grabmaster') {
-      window.history.pushState({}, '', '/grabmaster');
-    } else {
-      window.history.pushState({}, '', '/');
-    }
+    const pathMap: Record<Route, string> = {
+      home: '/',
+      log: '/log',
+      grabmaster: '/grabmaster',
+      'how-to': '/how-to',
+      terms: '/terms',
+      privacy: '/privacy',
+      dmca: '/dmca',
+      about: '/about',
+      contact: '/contact',
+    };
+    window.history.pushState({}, '', pathMap[next]);
     setRoute(next);
     window.scrollTo(0, 0);
   };
@@ -524,12 +537,24 @@ export default function App() {
   const videoOptions = result?.options.filter((o) => o.kind === 'video') || [];
   const audioOptions = result?.options.filter((o) => o.kind === 'audio') || [];
 
+  const legalRoutes: LegalRoute[] = ['how-to', 'terms', 'privacy', 'dmca', 'about', 'contact'];
+
   if (route === 'log') {
     return <DownloadLogPage onBack={() => navigate('home')} onOpen={handleOpenFromLog} />;
   }
 
   if (route === 'grabmaster') {
     return <GrabmasterDashboard onBack={() => navigate('home')} />;
+  }
+
+  if (legalRoutes.includes(route as LegalRoute)) {
+    return (
+      <LegalPages
+        currentPage={route as LegalRoute}
+        onBack={() => navigate('home')}
+        onNavigate={(page) => navigate(page)}
+      />
+    );
   }
 
   const recentItems = recentExpanded ? history.slice(0, 5) : history.slice(0, 1);
@@ -582,12 +607,48 @@ export default function App() {
               >
                 Ops Dashboard
               </button>
-              <a href="#how-it-works" className="hover:opacity-75 transition-opacity">
-                How It Works
-              </a>
-              <a href="#faq" className="hover:opacity-75 transition-opacity">
-                FAQ
-              </a>
+              <button
+                type="button"
+                onClick={() => navigate('how-to')}
+                className="hover:opacity-75 transition-opacity cursor-pointer"
+              >
+                How to Use
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('terms')}
+                className="hover:opacity-75 transition-opacity cursor-pointer"
+              >
+                Terms of Use
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('privacy')}
+                className="hover:opacity-75 transition-opacity cursor-pointer"
+              >
+                Privacy Policy
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('dmca')}
+                className="hover:opacity-75 transition-opacity cursor-pointer"
+              >
+                DMCA Policy
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('about')}
+                className="hover:opacity-75 transition-opacity cursor-pointer"
+              >
+                About
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('contact')}
+                className="hover:opacity-75 transition-opacity cursor-pointer"
+              >
+                Contact
+              </button>
             </nav>
 
             <button
@@ -1647,16 +1708,30 @@ export default function App() {
             <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
               Graborix is a free downloader by Orixin Labs for public videos, audio, and captions from social platforms.
             </p>
-            <div
-              className="flex flex-wrap items-center gap-4 text-xs font-medium"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              <button
-                type="button"
-                onClick={() => navigate('log')}
-                className="hover:opacity-75 cursor-pointer"
-              >
-                Download Log
+            <p className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+              Not affiliated with, endorsed by, or sponsored by Meta Platforms, Inc., ByteDance Ltd., X Corp., LinkedIn Corporation, or Google LLC.
+            </p>
+            <p className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+              Zero media hosting: files stream directly from source CDNs to your device.
+            </p>
+            <div className="flex flex-wrap items-center gap-4 text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+              <button type="button" onClick={() => navigate('how-to')} className="hover:opacity-75 cursor-pointer">
+                How to Use
+              </button>
+              <button type="button" onClick={() => navigate('terms')} className="hover:opacity-75 cursor-pointer">
+                Terms of Use
+              </button>
+              <button type="button" onClick={() => navigate('privacy')} className="hover:opacity-75 cursor-pointer">
+                Privacy Policy
+              </button>
+              <button type="button" onClick={() => navigate('dmca')} className="hover:opacity-75 cursor-pointer">
+                DMCA Policy
+              </button>
+              <button type="button" onClick={() => navigate('about')} className="hover:opacity-75 cursor-pointer">
+                About
+              </button>
+              <button type="button" onClick={() => navigate('contact')} className="hover:opacity-75 cursor-pointer">
+                Contact
               </button>
               <a
                 href="https://framorix.orixinlabs.com"
@@ -1696,6 +1771,11 @@ export default function App() {
               </span>
             )}
           </div>
+        </div>
+        <div className="border-t px-4 py-4" style={{ borderColor: 'var(--border-subtle)' }}>
+          <p className="text-center text-xs" style={{ color: 'var(--text-muted)' }}>
+            © 2026 Orixin Labs. All rights reserved.
+          </p>
         </div>
       </footer>
     </div>

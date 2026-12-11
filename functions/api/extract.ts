@@ -39,6 +39,7 @@ async function recordTelemetry(
     status: 'success' | 'failure';
     latencyMs: number;
     requestId: string;
+    errorReason?: string;
   }
 ): Promise<void> {
   if (!telemetry) return;
@@ -86,6 +87,7 @@ async function recordTelemetry(
       tier,
       status: data.status,
       latencyMs: data.latencyMs,
+      errorReason: data.errorReason,
     });
     if (recent.length > 20) recent.pop();
 
@@ -247,6 +249,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
           status: 'failure',
           latencyMs: Date.now() - startTime,
           requestId,
+          errorReason: 'Threads: Cobalt fallback returned empty result',
         }));
         return errorResponse;
       }
@@ -283,6 +286,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
         status: 'failure',
         latencyMs: Date.now() - startTime,
         requestId,
+        errorReason: 'All extraction tiers exhausted: no downloadable stream found',
       }));
       return errorResponse;
     }
@@ -357,6 +361,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       status: 'failure',
       latencyMs: Date.now() - startTime,
       requestId,
+      errorReason: 'Upstream timeout or network error',
     }));
     return errorResponse;
   }
