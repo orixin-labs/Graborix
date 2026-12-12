@@ -41,7 +41,6 @@ import {
   clearHistory,
   getHistory,
   getLocalUsageStats,
-  getSavedTheme,
   HistoryEntry,
   removeHistoryEntry,
   saveDownloadRecord,
@@ -58,6 +57,7 @@ import {
 } from './lib/downloader';
 import { trackEvent, AnalyticsEvents } from './lib/analytics';
 import { BrandLogo, PlatformLogo } from './components/PlatformLogos';
+import { PublicHeader } from './components/PublicHeader';
 import DownloadLogPage from './components/DownloadLogPage';
 import GrabmasterDashboard from './components/GrabmasterDashboard';
 import GrabmasterLogsPage from './components/GrabmasterLogsPage';
@@ -150,7 +150,6 @@ type GrabmasterRoute = 'grabmaster' | 'grabmaster-logs';
 type Route = 'home' | 'log' | GrabmasterRoute | LegalRoute;
 
 export default function App() {
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => getSavedTheme());
   const [mode, setMode] = useState<'single' | 'batch'>('single');
   const [route, setRoute] = useState<Route>(() => {
     const path = window.location.pathname;
@@ -202,16 +201,6 @@ export default function App() {
 
   const [pasteHint, setPasteHint] = useState(false);
   const [audioExtracting, setAudioExtracting] = useState<{ optionId: string; progress: AudioExtractionProgress } | null>(null);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    if (theme === 'dark') {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
-    saveThemePreference(theme);
-  }, [theme]);
 
   useEffect(() => {
     const handleBeforeInstall = (e: Event) => {
@@ -569,111 +558,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col">
-      {/* Shared Top Navigation Bar */}
-      <header
-        className="sticky top-0 z-30 border-b backdrop-blur-md"
-        style={{
-          borderColor: 'var(--border-subtle)',
-          backgroundColor: theme === 'light' ? 'rgba(255, 255, 255, 0.86)' : 'rgba(21, 26, 36, 0.86)',
-        }}
-      >
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <button
-            type="button"
-            onClick={() => navigate('home')}
-            className="flex items-center gap-2.5 cursor-pointer"
-          >
-            <BrandLogo className="h-8 w-8"/>
-            <div className="flex items-baseline gap-1.5">
-              <span className="font-bold text-base tracking-tight">Graborix</span>
-              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                by Orixin Labs
-              </span>
-            </div>
-          </button>
-
-          <div className="ml-auto flex items-center gap-4 md:gap-6">
-            <nav className="hidden sm:flex items-center gap-4 md:gap-6 text-sm font-medium text-slate-600">
-              <button
-                type="button"
-                onClick={() => navigate('home')}
-                className="hover:opacity-75 transition-opacity cursor-pointer"
-              >
-                Tool
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('log')}
-                className="hover:opacity-75 transition-opacity cursor-pointer"
-              >
-                Download Log
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('grabmaster')}
-                className="hover:opacity-75 transition-opacity cursor-pointer"
-              >
-                Ops Dashboard
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('how-to')}
-                className="hover:opacity-75 transition-opacity cursor-pointer"
-              >
-                How to Use
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('terms')}
-                className="hover:opacity-75 transition-opacity cursor-pointer"
-              >
-                Terms of Use
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('privacy')}
-                className="hover:opacity-75 transition-opacity cursor-pointer"
-              >
-                Privacy Policy
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('dmca')}
-                className="hover:opacity-75 transition-opacity cursor-pointer"
-              >
-                DMCA Policy
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('about')}
-                className="hover:opacity-75 transition-opacity cursor-pointer"
-              >
-                About
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('contact')}
-                className="hover:opacity-75 transition-opacity cursor-pointer"
-              >
-                Contact
-              </button>
-            </nav>
-
-            <button
-              type="button"
-              onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-              aria-label="Toggle color theme"
-              className={`h-9 w-9 rounded-lg flex items-center justify-center cursor-pointer border-0 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/35 transition-colors ${SHADOW_SM}`}
-              style={{
-                backgroundColor: 'var(--bg-surface)',
-                color: 'var(--text-primary)',
-              }}
-            >
-              {theme === 'dark' ? <Sun className="w-4 h-4"/> : <Moon className="w-4 h-4"/>}
-            </button>
-          </div>
-        </div>
-      </header>
+      <PublicHeader />
 
       <main className="flex-1">
         {/* Hero & Elevated Extractor Workspace */}
@@ -687,13 +572,6 @@ export default function App() {
               <br className="sm:hidden" />{" "}
               <span>Across Social Media</span>
             </h1>
-
-            <p
-              className="text-xs sm:text-sm md:text-base text-muted-foreground max-w-xl mx-auto"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              Paste any public link from Facebook, Instagram, Threads, X, or LinkedIn to save HD videos fast.
-            </p>
 
             <div className="pt-1">
               <span
@@ -801,7 +679,7 @@ export default function App() {
                             : DEFAULT_PLACEHOLDER
                         }
                         aria-label="Media post URL"
-                        className={`w-full bg-transparent px-3 py-2.5 ${
+                        className={`w-full min-w-0 bg-transparent px-3 py-2.5 ${
                           inputUrl.trim().length > 0 ? 'pr-24 sm:pr-28' : 'pr-3'
                         } text-sm font-mono-tech focus:outline-none`}
                         style={{
@@ -928,7 +806,7 @@ export default function App() {
                   style={{
                     borderColor: 'rgba(220, 38, 38, 0.25)',
                     backgroundColor: 'rgba(220, 38, 38, 0.08)',
-                    color: theme === 'light' ? '#b91c1c' : '#fca5a5',
+                    color: '#b91c1c',
                   }}
                 >
                   <AlertCircle className="w-4 h-4 shrink-0"/>
@@ -945,8 +823,7 @@ export default function App() {
             </div>
 
             <p className="mt-2.5 text-center text-xs sm:text-sm text-slate-500 leading-relaxed">
-              <span className="block">Media streams directly from source CDNs to your device.</span>
-              <span className="block">Your download log stays only in your browser.</span>
+              Download only content you own or have permission to use for personal, non-commercial purposes.
             </p>
           </div>
 
@@ -1392,38 +1269,23 @@ export default function App() {
             </div>
           )}
 
-          {/* 5-Item Platform Showcase Grid (Official Logos, Exact Order) */}
-          <div className="max-w-2xl mx-auto mb-2">
-            <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5">
-              {PLATFORM_CARDS.map((item) => {
-                const isSelected = parsed.platform === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setMode('single');
-                      setActivePlatformHint(item.id);
-                      document.getElementById('tool')?.scrollIntoView({ behavior: 'smooth' });
-                      inputRef.current?.focus();
-                    }}
-                    className={`min-w-0 cursor-pointer flex flex-col items-center justify-center py-2 px-1 sm:py-2.5 sm:px-2 gap-1.5 rounded-xl border-0 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/35 shadow-[0px_2px_3px_-1px_rgba(0,0,0,0.1),0px_1px_0px_0px_rgba(25,28,33,0.02),0px_0px_0px_1px_rgba(25,28,33,0.08)] hover:-translate-y-0.5 hover:shadow-[0px_0px_0px_1px_rgba(0,0,0,0.06),0px_1px_1px_-0.5px_rgba(0,0,0,0.06),0px_3px_3px_-1.5px_rgba(0,0,0,0.06),0px_6px_6px_-3px_rgba(0,0,0,0.06),0px_12px_12px_-6px_rgba(0,0,0,0.06),0px_24px_24px_-12px_rgba(0,0,0,0.06)] active:scale-[0.98] transition-all ${
-                      isSelected ? 'bg-sky-50/70 ring-1 ring-sky-500/40' : 'bg-white'
-                    }`}
-                  >
-                    <span className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center shrink-0">
-                      <PlatformLogo
-                        platform={item.id}
-                        className="w-5 h-5 sm:w-6 sm:h-6 shrink-0"
-                      />
-                    </span>
-                    <span className="text-[10.5px] sm:text-xs font-medium text-slate-700 leading-none tracking-tight truncate max-w-full">
-                      {item.shortLabel}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+          {/* Single-Row Platform Logos */}
+          <div className="flex items-center justify-center gap-4 sm:gap-6 flex-nowrap">
+            {PLATFORM_CARDS.map((item) => {
+              const isActive = activePlatformHint === item.id;
+              const logoClass = `w-5 h-5 opacity-60 grayscale-30 transition-all ${
+                isActive
+                  ? 'opacity-100 scale-110 drop-shadow-[0_0_10px_rgba(14,165,233,0.55)]'
+                  : ''
+              }`.trim();
+              return (
+                <PlatformLogo
+                  key={item.id}
+                  platform={item.id}
+                  className={logoClass}
+                />
+              );
+            })}
           </div>
 
           {/* Collapsible Recent Downloads (After Showcase Grid) */}

@@ -638,7 +638,7 @@ function ContactPage({ onCopy, copiedItem }: { onCopy: (text: string, label: str
     <div className="space-y-6">
       <div className="text-center space-y-2">
         <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">Contact Us</h2>
-        <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>We\'d love to hear from you</p>
+        <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>We'd love to hear from you</p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
