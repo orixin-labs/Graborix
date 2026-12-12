@@ -52,11 +52,25 @@ export const onRequestGet: PagesFunction = async (context) => {
   try {
     const rangeHeader = context.request.headers.get('Range');
 
-    // Attempt 1: Fetch without Referer (pre-signed fbcdn/twimg URLs succeed cleanly without Referer)
+    const isTikTok =
+      parsedTarget.hostname.includes('tiktok') ||
+      parsedTarget.hostname.includes('byteoversea') ||
+      parsedTarget.hostname.includes('ibytedtos') ||
+      parsedTarget.hostname.includes('ibyteimg') ||
+      parsedTarget.hostname.includes('muscdn') ||
+      parsedTarget.hostname.includes('musical.ly');
+
+    // Attempt 1: For TikTok, start with TikTok Referer/Origin; for others, start without Referer
     const baseHeaders: Record<string, string> = {
       'User-Agent':
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
       Accept: '*/*',
+      ...(isTikTok
+        ? {
+            Referer: 'https://www.tiktok.com/',
+            Origin: 'https://www.tiktok.com',
+          }
+        : {}),
     };
     if (rangeHeader && mode !== 'thumb') {
       baseHeaders['Range'] = rangeHeader;
@@ -73,6 +87,7 @@ export const onRequestGet: PagesFunction = async (context) => {
         headers: {
           ...baseHeaders,
           Referer: resolvePlatformReferer(parsedTarget.hostname),
+          ...(isTikTok ? { Origin: 'https://www.tiktok.com' } : {}),
         },
         redirect: 'follow',
       });
