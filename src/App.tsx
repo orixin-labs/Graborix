@@ -66,12 +66,6 @@ import LegalPages from './components/LegalPages';
 const SHADOW_SM =
   'shadow-[0px_2px_3px_-1px_rgba(0,0,0,0.1),0px_1px_0px_0px_rgba(25,28,33,0.02),0px_0px_0px_1px_rgba(25,28,33,0.08)]';
 
-const SHADOW_MD =
-  'shadow-[0px_0px_0px_1px_rgba(0,0,0,0.06),0px_1px_1px_-0.5px_rgba(0,0,0,0.06),0px_3px_3px_-1.5px_rgba(0,0,0,0.06),_0px_6px_6px_-3px_rgba(0,0,0,0.06),0px_12px_12px_-6px_rgba(0,0,0,0.06),0px_24px_24px_-12px_rgba(0,0,0,0.06)]';
-
-const SHADOW_LG =
-  'shadow-[0_2.8px_2.2px_rgba(0,_0,_0,_0.034),_0_6.7px_5.3px_rgba(0,_0,_0,_0.048),_0_12.5px_10px_rgba(0,_0,_0,_0.06),_0_22.3px_17.9px_rgba(0,_0,_0,_0.072),_0_41.8px_33.4px_rgba(0,_0,_0,_0.086),_0_100px_80px_rgba(0,_0,_0,_0.12)]';
-
 const PLATFORM_LABELS: Record<SupportedPlatform, string> = {
   facebook: 'Facebook',
   x: 'X (Twitter)',
@@ -160,6 +154,7 @@ export default function App() {
   });
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const resultPreviewRef = useRef<HTMLDivElement>(null);
   const [activePlatformHint, setActivePlatformHint] = useState<ActivePlatform | 'unknown'>(
     'unknown'
   );
@@ -219,6 +214,17 @@ export default function App() {
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
+
+  // Auto-scroll to the top of the main preview once extraction completes,
+  // accounting for the sticky header height plus 12px breathing room.
+  useEffect(() => {
+    if (!result || mode !== 'single') return;
+    const el = resultPreviewRef.current;
+    if (!el) return;
+    const headerHeight = document.querySelector('header')?.getBoundingClientRect().height ?? 64;
+    const top = el.getBoundingClientRect().top + window.scrollY - headerHeight - 12;
+    window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+  }, [result, mode]);
 
   useEffect(() => {
     setHistory(getHistory());
@@ -635,10 +641,7 @@ export default function App() {
 
           {/* Primary Elevated Extraction Console Card */}
           <div className="max-w-2xl mx-auto space-y-3">
-            <div
-              className={`rounded-2xl p-5 sm:p-6 space-y-4 ${SHADOW_LG}`}
-              style={{ backgroundColor: 'var(--bg-surface)' }}
-            >
+            <div className="space-y-4">
               {/* Mode Tabs & Quick Paste */}
               <div className="flex items-center justify-between gap-1.5 sm:gap-2 flex-nowrap w-full">
                 <div
@@ -702,16 +705,7 @@ export default function App() {
               {/* Recessed Input Well */}
               {mode === 'single' ? (
                 <form onSubmit={handleSingleSubmit} className="space-y-3" noValidate>
-                  <div
-                    className="rounded-xl border border-dashed p-3 space-y-3 transition-colors"
-                    style={{
-                      borderColor:
-                        parsed.platform !== 'unknown'
-                          ? 'var(--accent-primary)'
-                          : 'var(--border-subtle)',
-                      backgroundColor: 'var(--bg-well)',
-                    }}
-                  >
+                  <div className="space-y-3">
                     <div className="relative w-full min-w-0">
                       <label htmlFor="single-link-url" className="sr-only">
                         Media post URL
@@ -806,21 +800,15 @@ export default function App() {
                   </div>
                 </form>
               ) : (
-                <div
-                  className="rounded-xl border border-dashed p-3 space-y-3"
-                  style={{
-                    borderColor: 'var(--border-subtle)',
-                    backgroundColor: 'var(--bg-well)',
-                  }}
-                >
+                <div className="space-y-3">
                   <textarea
                     rows={4}
                     value={batchText}
                     onChange={(e) => setBatchText(e.target.value)}
                     placeholder="Paste up to 15 links (one per line)..."
                     aria-label="Batch video links"
-                    className="w-full bg-transparent text-xs sm:text-sm font-mono-tech leading-relaxed focus:outline-none resize-none"
-                    style={{ color: 'var(--text-primary)' }}
+                    className="w-full rounded-lg border px-4 py-3 text-xs sm:text-sm font-mono-tech leading-relaxed focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/35 resize-none"
+                    style={{ color: 'var(--text-primary)', backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
                   />
                   <div
                     className="pt-2.5 border-t flex flex-wrap items-center justify-between gap-2"
@@ -852,12 +840,8 @@ export default function App() {
               {error && (
                 <div
                   role="alert"
-                  className="rounded-xl border px-3.5 py-2.5 flex items-center gap-2.5 text-xs sm:text-sm"
-                  style={{
-                    borderColor: 'rgba(220, 38, 38, 0.25)',
-                    backgroundColor: 'rgba(220, 38, 38, 0.08)',
-                    color: '#b91c1c',
-                  }}
+                  className="px-1 flex items-center gap-2.5 text-xs sm:text-sm"
+                  style={{ color: '#b91c1c' }}
                 >
                   <AlertCircle className="w-4 h-4 shrink-0"/>
                   <span>{error}</span>
@@ -879,25 +863,18 @@ export default function App() {
 
           {/* Single Extraction Result Panel */}
           {mode === 'single' && result && (
-            <div
-              className={`max-w-2xl mx-auto rounded-2xl p-5 sm:p-6 space-y-5 ${SHADOW_MD}`}
-              style={{ backgroundColor: 'var(--bg-surface)' }}
-            >
+            <div className="max-w-2xl mx-auto space-y-5">
               {/* Media Items Carousel Grid (for multi-item posts) */}
-              {(result.mediaItems && result.mediaItems.length > 0) && (
+              {(result.mediaItems && result.mediaItems.length > 1) && (
                 <div className="space-y-4">
                   <h3 className="text-sm font-semibold" style={{ color: 'var(--text-secondary)' }}>
                     {result.mediaItems.length} items in this post
                   </h3>
-                  <div
-                    className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
-                    style={{ borderColor: 'var(--border-subtle)' }}
-                  >
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     {result.mediaItems.map((item, idx) => (
                       <div
                         key={idx}
-                        className="rounded-xl border overflow-hidden flex flex-col"
-                        style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-well)' }}
+                        className="rounded-xl overflow-hidden flex flex-col"
                       >
                         <div className="relative aspect-video overflow-hidden">
                           {item.thumbnail ? (
@@ -941,13 +918,9 @@ export default function App() {
                 </div>
               )}
 
-              <div className="flex flex-col sm:flex-row gap-5">
+              <div ref={resultPreviewRef} className="flex flex-col sm:flex-row gap-5 scroll-mt-20">
                 <div
-                  className="relative sm:w-56 aspect-video rounded-xl border overflow-hidden shrink-0"
-                  style={{
-                    borderColor: 'var(--border-subtle)',
-                    backgroundColor: 'var(--bg-well)',
-                  }}
+                  className="relative sm:w-56 aspect-video rounded-xl overflow-hidden shrink-0"
                 >
                   {result.thumbnail && !thumbFailed ? (
                     <>
@@ -976,7 +949,7 @@ export default function App() {
                 <div className="flex-1 min-w-0 space-y-2.5">
                   <div className="flex items-center gap-2 text-xs">
                     <span
-                      className="px-2.5 py-0.5 rounded-full font-semibold"
+                      className="px-2.5 py-0.5 rounded-full font-semibold shrink-0"
                       style={{
                         backgroundColor: 'var(--accent-soft)',
                         color: 'var(--accent-ink)',
@@ -985,9 +958,47 @@ export default function App() {
                       {PLATFORM_LABELS[result.platform]}
                     </span>
                     {result.author && (
-                      <span className="font-mono-tech" style={{ color: 'var(--text-muted)' }}>
+                      <span className="font-mono-tech truncate" style={{ color: 'var(--text-muted)' }}>
                         {result.author}
                       </span>
+                    )}
+                    {(result.caption || result.hashtags.length > 0) && (
+                      <div className="ml-auto flex items-center justify-end gap-2 shrink-0">
+                        {result.hashtags.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => handleCopyMeta('hashtags', result.hashtags.join(' '))}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-opacity hover:opacity-80 ${SHADOW_SM}`}
+                            style={{ backgroundColor: 'var(--bg-well)' }}
+                          >
+                            {copiedField === 'hashtags' ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            ) : (
+                              <Hash className="w-3.5 h-3.5" />
+                            )}
+                            <span>
+                              {copiedField === 'hashtags'
+                                ? 'Copied'
+                                : `Copy ${result.hashtags.length} hashtags`}
+                            </span>
+                          </button>
+                        )}
+                        {result.caption && (
+                          <button
+                            type="button"
+                            onClick={() => handleCopyMeta('caption', result.caption || '')}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-opacity hover:opacity-80 ${SHADOW_SM}`}
+                            style={{ backgroundColor: 'var(--bg-well)' }}
+                          >
+                            {copiedField === 'caption' ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            ) : (
+                              <FileText className="w-3.5 h-3.5" />
+                            )}
+                            <span>{copiedField === 'caption' ? 'Copied' : 'Copy caption'}</span>
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
 
@@ -1002,52 +1013,10 @@ export default function App() {
                     </p>
                   )}
 
-                  {(result.caption || result.hashtags.length > 0) && (
-                    <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2.5 pt-1">
-                      {result.caption && (
-                        <button
-                          type="button"
-                          onClick={() => handleCopyMeta('caption', result.caption || '')}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-opacity hover:opacity-80 ${SHADOW_SM}`}
-                          style={{ backgroundColor: 'var(--bg-well)' }}
-                        >
-                          {copiedField === 'caption' ? (
-                            <Check className="w-3.5 h-3.5 text-emerald-600" />
-                          ) : (
-                            <FileText className="w-3.5 h-3.5" />
-                          )}
-                          <span>{copiedField === 'caption' ? 'Copied' : 'Copy caption'}</span>
-                        </button>
-                      )}
-
-                      {result.hashtags.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => handleCopyMeta('hashtags', result.hashtags.join(' '))}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-opacity hover:opacity-80 ${SHADOW_SM}`}
-                          style={{ backgroundColor: 'var(--bg-well)' }}
-                        >
-                          {copiedField === 'hashtags' ? (
-                            <Check className="w-3.5 h-3.5 text-emerald-600" />
-                          ) : (
-                            <Hash className="w-3.5 h-3.5" />
-                          )}
-                          <span>
-                            {copiedField === 'hashtags'
-                              ? 'Copied'
-                              : `Copy ${result.hashtags.length} hashtags`}
-                          </span>
-                        </button>
-                      )}
-                    </div>
-                  )}
                 </div>
               </div>
 
-              <div
-                className={`pt-4 border-t space-y-3 ${SHADOW_SM}`}
-                style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-well)', borderRadius: '0 0 1rem 1rem' }}
-              >
+              <div className="pt-4 space-y-3">
                 {/* Video Options with Resolution Badges & Audio Extraction */}
                 {videoOptions.map((opt) => (
                   <div key={opt.id} className="space-y-2">
@@ -1064,7 +1033,7 @@ export default function App() {
                         className="flex items-center justify-between px-4 py-3 rounded-xl text-sm font-semibold text-white transition-opacity cursor-pointer hover:opacity-90 disabled:opacity-75"
                         style={{ backgroundColor: 'var(--accent-primary)' }}
                       >
-                        <span className="flex items-center gap-2">
+                        <span className="flex items-center justify-center lg:justify-start gap-2">
                           <Download className="w-4 h-4" />
                           <span>{opt.quality}</span>
                         </span>
@@ -1104,7 +1073,7 @@ export default function App() {
                     className={`w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-medium cursor-pointer transition-opacity hover:opacity-85 ${SHADOW_SM}`}
                     style={{ backgroundColor: 'var(--bg-well)', color: 'var(--text-primary)', border: '1px solid var(--border-subtle)' }}
                   >
-                    <span className="flex items-center gap-2">
+                    <span className="flex items-center justify-center lg:justify-start gap-2">
                       <Download className="w-4 h-4" />
                       <span>{opt.quality || `Image ${idx + 1}`}</span>
                     </span>
@@ -1128,7 +1097,7 @@ export default function App() {
                     className={`w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-semibold transition-opacity cursor-pointer hover:opacity-85 ${SHADOW_SM}`}
                     style={{ backgroundColor: 'var(--bg-well)', color: 'var(--text-primary)', border: '1px solid var(--border-subtle)' }}
                   >
-                    <span className="flex items-center gap-2">
+                    <span className="flex items-center justify-center lg:justify-start gap-2">
                       <Music className="w-4 h-4" color="var(--accent-primary)" />
                       <span>Download Audio</span>
                     </span>
@@ -1173,15 +1142,11 @@ export default function App() {
 
           {/* Batch Queue Panel */}
           {mode === 'batch' && batchQueue.length > 0 && (
-            <div
-              className={`max-w-2xl mx-auto rounded-2xl divide-y ${SHADOW_MD}`}
-              style={{ backgroundColor: 'var(--bg-surface)' }}
-            >
+            <div className="max-w-2xl mx-auto">
               {batchQueue.map((item) => (
                 <div
                   key={item.id}
-                  className="p-4 flex items-center justify-between gap-3"
-                  style={{ borderColor: 'var(--border-subtle)' }}
+                  className="py-3 flex items-center justify-between gap-3"
                 >
                   <div className="min-w-0 space-y-0.5">
                     <div className="flex items-center gap-2 text-xs">
@@ -1275,15 +1240,11 @@ export default function App() {
                 </div>
               </div>
 
-              <div
-                className={`rounded-2xl divide-y ${SHADOW_SM}`}
-                style={{ backgroundColor: 'var(--bg-surface)' }}
-              >
+              <div className="divide-y">
                 {recentItems.map((entry) => (
                   <div
                     key={entry.id}
-                    className="px-4 py-3 flex items-center justify-between gap-3"
-                    style={{ borderColor: 'var(--border-subtle)' }}
+                    className="py-3 flex items-center justify-between gap-3"
                   >
                     <button
                       type="button"
@@ -1351,8 +1312,7 @@ export default function App() {
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
             <div
-              className={`rounded-2xl p-6 space-y-3 ${SHADOW_MD}`}
-              style={{ backgroundColor: 'var(--bg-surface)' }}
+              className="space-y-3"
             >
               <div className="flex items-center justify-between">
                 <div
@@ -1372,8 +1332,7 @@ export default function App() {
             </div>
 
             <div
-              className={`rounded-2xl p-6 space-y-3 ${SHADOW_MD}`}
-              style={{ backgroundColor: 'var(--bg-surface)' }}
+              className="space-y-3"
             >
               <div className="flex items-center justify-between">
                 <div
@@ -1393,8 +1352,7 @@ export default function App() {
             </div>
 
             <div
-              className={`rounded-2xl p-6 space-y-3 ${SHADOW_MD}`}
-              style={{ backgroundColor: 'var(--bg-surface)' }}
+              className="space-y-3"
             >
               <div className="flex items-center justify-between">
                 <div
@@ -1415,10 +1373,7 @@ export default function App() {
           </div>
 
           {/* Technical & Privacy Callout Card */}
-          <div
-            className={`rounded-2xl p-6 flex items-start gap-4 ${SHADOW_MD}`}
-            style={{ backgroundColor: 'var(--bg-surface)' }}
-          >
+          <div className="flex items-start gap-4">
             <div
               className="h-9 w-9 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
               style={{ backgroundColor: 'var(--accent-soft)' }}
@@ -1435,8 +1390,7 @@ export default function App() {
 
           {/* PWA Install Banner */}
           <div
-            className={`rounded-2xl p-4 sm:px-6 flex flex-wrap items-center justify-between gap-4 ${SHADOW_SM}`}
-            style={{ backgroundColor: 'var(--bg-surface)' }}
+            className="py-2 flex flex-wrap items-center justify-between gap-4"
           >
             <div className="flex items-center gap-3">
               <BrandLogo className="w-11 h-11 shrink-0"/>
@@ -1485,13 +1439,12 @@ export default function App() {
               return (
                 <div
                   key={faq.question}
-                  className={`rounded-xl overflow-hidden ${SHADOW_SM}`}
-                  style={{ backgroundColor: 'var(--bg-surface)' }}
+                  className="border-b" style={{ borderColor: 'var(--border-subtle)' }}
                 >
                   <button
                     type="button"
                     onClick={() => setOpenFaqIndex(isOpen ? null : idx)}
-                    className="w-full px-5 py-4 text-left flex items-center justify-between gap-4 text-sm font-semibold cursor-pointer"
+                    className="w-full px-1 py-4 text-left flex items-center justify-between gap-4 text-sm font-semibold cursor-pointer"
                   >
                     <span>{faq.question}</span>
                     <ChevronDown
@@ -1501,7 +1454,7 @@ export default function App() {
                   </button>
                   {isOpen && (
                     <div
-                      className="px-5 pb-4 text-xs sm:text-sm leading-relaxed"
+                      className="px-1 pb-4 text-xs sm:text-sm leading-relaxed"
                       style={{ color: 'var(--text-secondary)' }}
                     >
                       {faq.answer}
@@ -1517,30 +1470,27 @@ export default function App() {
       {/* Footer with Global Lifetime Downloads Counter */}
       <footer
         className="border-t mt-12"
-        style={{
-          borderColor: 'var(--border-subtle)',
-          backgroundColor: 'var(--bg-surface)',
-        }}
+        style={{ borderColor: 'var(--border-subtle)' }}
       >
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
-          <div className="space-y-2 max-w-md">
-            <div className="flex items-center gap-2">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 flex flex-col lg:flex-row items-center justify-center lg:justify-between gap-6 text-center lg:text-left">
+          <div className="space-y-2 max-w-md flex flex-col items-center text-center lg:items-start lg:text-left">
+            <div className="flex items-center justify-center lg:justify-start gap-2">
               <BrandLogo className="h-7 w-7"/>
               <span className="font-bold text-sm">Graborix</span>
               <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
                 by Orixin Labs
               </span>
             </div>
-            <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+            <p className="text-sm font-normal leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
               Graborix is a free downloader by Orixin Labs for public videos, audio, and captions from social platforms.
             </p>
-            <p className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+            <p className="text-sm font-normal leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
               Not affiliated with, endorsed by, or sponsored by Meta Platforms, Inc., X Corp., or LinkedIn Corporation.
             </p>
-            <p className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+            <p className="text-sm font-normal leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
               Zero media hosting: files stream directly from source CDNs to your device.
             </p>
-            <div className="flex flex-wrap items-center gap-4 text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+            <div className="flex flex-wrap items-center justify-center lg:justify-start gap-4 text-sm font-normal leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
               <button type="button" onClick={() => navigate('how-to')} className="hover:opacity-75 cursor-pointer">
                 How to Use
               </button>
@@ -1578,7 +1528,7 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex sm:justify-end w-full sm:w-auto flex-col sm:flex-row gap-2 items-end sm:items-center">
+          <div className="flex w-full lg:w-auto flex-col items-center justify-center lg:flex-row lg:justify-end gap-2 text-center">
             <span
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-mono-tech ${SHADOW_SM}`}
               style={{
@@ -1599,7 +1549,7 @@ export default function App() {
           </div>
         </div>
         <div className="border-t px-4 py-4" style={{ borderColor: 'var(--border-subtle)' }}>
-          <p className="text-center text-xs" style={{ color: 'var(--text-muted)' }}>
+          <p className="text-center text-sm font-normal leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
             © 2026 Orixin Labs. All rights reserved.
           </p>
         </div>
