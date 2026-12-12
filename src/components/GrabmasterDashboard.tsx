@@ -598,13 +598,13 @@ export default function GrabmasterDashboard({ onNavigate }: GrabmasterDashboardP
                       {getPlatformBadge(log.platform)}
                       {getStatusBadge(log.status)}
                     </div>
-                    <span className="font-mono text-[10px] text-muted-foreground whitespace-nowrap truncate">
+                    <span className="font-mono text-[10px] text-muted-foreground whitespace-nowrap truncate pr-2.5">
                       {log.requestId}
                     </span>
                   </div>
                   {/* Bottom row: Timestamp left, Latency + Tier right */}
                   <div className="flex items-center justify-between gap-2 mt-2.5">
-                    <span className="font-mono text-[10px] text-muted-foreground whitespace-nowrap">
+                    <span className="font-mono text-[10px] text-muted-foreground whitespace-nowrap pl-2">
                       {formatTimestamp(log.timestamp)}
                     </span>
                     <div className="flex items-center justify-end gap-2">
