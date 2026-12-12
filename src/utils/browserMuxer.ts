@@ -1,57 +1,7 @@
 import { FFmpeg } from '@ffmpeg/ffmpeg';
-import { fetchFile, toBlobURL } from '@ffmpeg/util';
+import { toBlobURL } from '@ffmpeg/util';
 
 let ffmpeg: FFmpeg | null = null;
-
-async function fetchWithParallelChunks(url: string, chunks = 4): Promise<Uint8Array> {
-  try {
-    const headRes = await fetch(url, { method: 'HEAD', redirect: 'follow' });
-    const acceptRanges = headRes.headers.get('Accept-Ranges');
-    const contentLengthStr = headRes.headers.get('Content-Length');
-    const totalSize = contentLengthStr ? parseInt(contentLengthStr, 10) : 0;
-
-    if (!acceptRanges || acceptRanges.includes('none') || totalSize < 2 * 1024 * 1024) {
-      const res = await fetch(url, { redirect: 'follow' });
-      const buf = await res.arrayBuffer();
-      return new Uint8Array(buf);
-    }
-
-    const chunkSize = Math.ceil(totalSize / chunks);
-    const rangePromises: Array<Promise<Uint8Array>> = [];
-
-    for (let i = 0; i < chunks; i++) {
-      const start = i * chunkSize;
-      const end = i === chunks - 1 ? totalSize - 1 : (i + 1) * chunkSize - 1;
-      if (start >= totalSize) break;
-
-      rangePromises.push(
-        fetch(url, {
-          headers: { Range: `bytes=${start}-${end}` },
-          redirect: 'follow',
-        }).then(async (r) => {
-          if (!r.ok && r.status !== 206) {
-            throw new Error(`Range request failed with status ${r.status}`);
-          }
-          return new Uint8Array(await r.arrayBuffer());
-        })
-      );
-    }
-
-    const chunkResults = await Promise.all<Uint8Array>(rangePromises);
-    const totalLength = chunkResults.reduce((acc, curr) => acc + curr.length, 0);
-    const combined = new Uint8Array(totalLength);
-    let offset = 0;
-    for (const chunk of chunkResults) {
-      combined.set(chunk, offset);
-      offset += chunk.length;
-    }
-    return combined;
-  } catch {
-    const res = await fetch(url, { redirect: 'follow' });
-    const buf = await res.arrayBuffer();
-    return new Uint8Array(buf);
-  }
-}
 
 export async function muxVideoAndAudioInBrowser(
   videoUrl: string,
@@ -71,12 +21,27 @@ export async function muxVideoAndAudioInBrowser(
     });
   }
 
-  if (onProgress) onProgress('Downloading 1080p/4K streams (parallel chunks)...');
+  if (onProgress) onProgress('Downloading 1080p/4K streams...');
 
-  const [videoData, audioData] = await Promise.all([
-    fetchWithParallelChunks(videoUrl, 4),
-    fetchFile(audioUrl),
+  const [videoRes, audioRes] = await Promise.all([
+    fetch(videoUrl, { redirect: 'follow' }),
+    fetch(audioUrl, { redirect: 'follow' }),
   ]);
+
+  if (!videoRes.ok) {
+    throw new Error(`Failed to fetch video stream (${videoRes.status})`);
+  }
+  if (!audioRes.ok) {
+    throw new Error(`Failed to fetch audio stream (${audioRes.status})`);
+  }
+
+  const [videoBuf, audioBuf] = await Promise.all([
+    videoRes.arrayBuffer(),
+    audioRes.arrayBuffer(),
+  ]);
+
+  const videoData = new Uint8Array(videoBuf);
+  const audioData = new Uint8Array(audioBuf);
 
   if (onProgress) onProgress('Merging video & audio in browser...');
 

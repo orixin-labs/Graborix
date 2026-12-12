@@ -130,7 +130,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     // 1. Check Cloudflare Edge Cache (1-hour TTL) to prevent upstream rate limits
     const cache = caches.default;
     const cacheKey = new Request(
-      `https://graborix.internal/v6/extract?url=${encodeURIComponent(targetUrl)}`
+      `https://graborix.internal/v7/extract?url=${encodeURIComponent(targetUrl)}`
     );
     const cachedMatch = await cache.match(cacheKey);
     if (cachedMatch) {
@@ -189,20 +189,12 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     let result: ExtractionResponse | null = null;
     let resolvedTier: 'edge' | 'hf' | 'vps' = 'edge';
 
-    // Route YouTube and Threads URLs directly to VPS_ENGINE_URL first if configured
-    if ((platform === 'threads' || platform === 'youtube') && context.env.VPS_ENGINE_URL) {
+    // Route YouTube, Threads, and TikTok URLs directly to VPS_ENGINE_URL first if configured
+    if ((platform === 'threads' || platform === 'youtube' || platform === 'tiktok') && context.env.VPS_ENGINE_URL) {
       debug.vpsStatus = 'running';
       resolvedTier = 'vps';
       result = await extractViaVpsEngine(cleanTargetUrl, context.env.VPS_ENGINE_URL, context.env.VPS_ENGINE_SECRET);
       debug.vpsStatus = result && result.options.length > 0 ? 'ok' : 'empty';
-    }
-
-    // Route TikTok URLs to Hugging Face (Cobalt) first if configured
-    if ((!result || result.options.length === 0) && platform === 'tiktok' && context.env.COBALT_FALLBACK_URL) {
-      debug.cobaltStatus = 'running';
-      resolvedTier = 'hf';
-      result = await extractViaExternalFallback(cleanTargetUrl, context.env.COBALT_FALLBACK_URL);
-      debug.cobaltStatus = result && result.options.length > 0 ? 'ok' : 'empty';
     }
 
     // =====================================================================
