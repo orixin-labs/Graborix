@@ -7,7 +7,19 @@ const ALLOWED_CDN_HOSTS = [
   'akamaized.net',
   'cloudfront.net',
   'googlevideo.com',
+  'ytimg.com',
   'licdn.com',
+  'tiktokcdn.com',
+  'tiktokcdn-us.com',
+  'tiktokcdn-eu.com',
+  'tiktokv.com',
+  'tiktok.com',
+  'byteoversea.com',
+  'ibytedtos.com',
+  'ibyteimg.com',
+  'muscdn.com',
+  'musical.ly',
+  'orixinlabs.com',
 ];
 
 export const onRequestGet: PagesFunction = async (context) => {

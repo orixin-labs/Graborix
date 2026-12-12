@@ -3,6 +3,9 @@ export function buildStreamDownloadUrl(
   filename: string,
   format: 'mp4' | 'm4a' | 'mp3' = 'mp4'
 ): string {
+  if (videoUrl.startsWith('https://dl.orixinlabs.com/stream') || videoUrl.startsWith('http://dl.orixinlabs.com/stream')) {
+    return videoUrl;
+  }
   const params = new URLSearchParams({
     url: videoUrl,
     filename: filename || 'graborix_media',
@@ -22,6 +25,9 @@ export function triggerStreamDownload(
   const anchor = document.createElement('a');
   anchor.href = streamEndpoint;
   anchor.rel = 'noopener';
+  if (videoUrl.startsWith('https://dl.orixinlabs.com/stream') || videoUrl.startsWith('http://dl.orixinlabs.com/stream')) {
+    anchor.setAttribute('download', `${filename || 'graborix_media'}.${format === 'm4a' ? 'm4a' : 'mp4'}`);
+  }
   document.body.appendChild(anchor);
   anchor.click();
   document.body.removeChild(anchor);
