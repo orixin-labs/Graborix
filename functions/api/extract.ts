@@ -189,12 +189,20 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     let result: ExtractionResponse | null = null;
     let resolvedTier: 'edge' | 'hf' | 'vps' = 'edge';
 
-    // Route threads URLs directly to VPS_ENGINE_URL first if configured
-    if (platform === 'threads' && context.env.VPS_ENGINE_URL) {
+    // Route YouTube and Threads URLs directly to VPS_ENGINE_URL first if configured
+    if ((platform === 'threads' || platform === 'youtube') && context.env.VPS_ENGINE_URL) {
       debug.vpsStatus = 'running';
       resolvedTier = 'vps';
       result = await extractViaVpsEngine(cleanTargetUrl, context.env.VPS_ENGINE_URL, context.env.VPS_ENGINE_SECRET);
       debug.vpsStatus = result && result.options.length > 0 ? 'ok' : 'empty';
+    }
+
+    // Route TikTok URLs to Hugging Face (Cobalt) first if configured
+    if ((!result || result.options.length === 0) && platform === 'tiktok' && context.env.COBALT_FALLBACK_URL) {
+      debug.cobaltStatus = 'running';
+      resolvedTier = 'hf';
+      result = await extractViaExternalFallback(cleanTargetUrl, context.env.COBALT_FALLBACK_URL);
+      debug.cobaltStatus = result && result.options.length > 0 ? 'ok' : 'empty';
     }
 
     // =====================================================================
@@ -259,9 +267,9 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     }
 
     // =====================================================================
-    // TIER 3: VPS Engine Fallback (for non-threads or if threads VPS wasn't tried)
+    // TIER 3: VPS Engine Fallback (for non-threads/youtube/tiktok or if primary wasn't tried)
     // =====================================================================
-    if ((!result || result.options.length === 0) && context.env.VPS_ENGINE_URL && platform !== 'threads') {
+    if ((!result || result.options.length === 0) && context.env.VPS_ENGINE_URL && platform !== 'threads' && platform !== 'youtube') {
       debug.vpsStatus = 'running';
       resolvedTier = 'vps';
 
