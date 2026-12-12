@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import {
   Activity,
   AlertCircle,
-  ArrowLeft,
   ArrowRight,
   BarChart2,
   CheckCircle,
@@ -11,14 +10,13 @@ import {
   Download,
   Globe,
   Loader2,
-  Lock,
   RefreshCw,
   Search,
   Server,
   TrendingUp,
-  Unlock,
   XCircle,
 } from 'lucide-react';
+import { AdminHeader } from './AdminHeader';
 
 interface TelemetryAllTime {
   requests: number;
@@ -103,17 +101,12 @@ const SHADOW_LG =
   'shadow-[0_2.8px_2.2px_rgba(0,_0,_0,_0.034),_0_6.7px_5.3px_rgba(0,_0,_0,_0.048),_0_12.5px_10px_rgba(0,_0,_0,_0.06),_0_22.3px_17.9px_rgba(0,_0,_0,_0.072),_0_41.8px_33.4px_rgba(0,_0,_0,_0.086),_0_100px_80px_rgba(0,_0,_0,_0.12)]';
 
 interface GrabmasterDashboardProps {
-  onBack: () => void;
   onNavigate?: (path: string) => void;
 }
 
 type LogFilter = 'all' | 'success' | 'failure';
 
-export default function GrabmasterDashboard({ onBack, onNavigate }: GrabmasterDashboardProps) {
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
-    if (typeof window === 'undefined') return 'light';
-    return document.documentElement.classList.contains('dark') ? 'dark' : 'light';
-  });
+export default function GrabmasterDashboard({ onNavigate }: GrabmasterDashboardProps) {
   const [stats, setStats] = useState<AdminStatsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -403,80 +396,15 @@ export default function GrabmasterDashboard({ onBack, onNavigate }: GrabmasterDa
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-900" style={{ backgroundColor: 'var(--bg-page)' }}>
-      {/* Compact Single-Row Header */}
-      <header
-        className="sticky top-0 z-30 border-b backdrop-blur-md"
-        style={{
-          borderColor: 'var(--border-subtle)',
-          backgroundColor: theme === 'light' ? 'rgba(255, 255, 255, 0.86)' : 'rgba(21, 26, 36, 0.86)',
-        }}
-      >
-        <div className="max-w-7xl mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-2">
-          {/* Left: Back button + Title + Badge */}
-          <div className="flex items-center gap-2.5 flex-1 min-w-0">
-            <button
-              type="button"
-              onClick={onBack}
-              className="flex items-center gap-1.5 shrink-0 cursor-pointer p-1.5 rounded-lg hover:bg-[var(--bg-well)] transition-colors"
-              aria-label="Back to tool"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span className="hidden sm:inline font-semibold text-sm">Back to Tool</span>
-            </button>
-            <div className="flex items-center gap-1.5 whitespace-nowrap overflow-hidden">
-              <img src="/logo.svg" alt="Graborix Media Downloader" className="h-7 w-auto shrink-0" />
-              <h1 className="text-sm sm:text-base font-bold tracking-tight truncate">Graborix Ops</h1>
-              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded shrink-0" style={{ backgroundColor: 'var(--bg-well)', color: 'var(--text-muted)' }}>/grabmaster</span>
-            </div>
-          </div>
-
-          {/* Right: Refresh, Auto-toggle, Lock */}
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => fetchStats(false)}
-              disabled={loading}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-opacity disabled:opacity-50 ${SHADOW_SM}`}
-              style={{
-                backgroundColor: 'var(--bg-surface)',
-                color: 'var(--text-primary)',
-                border: '1px solid var(--border-subtle)',
-              }}
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">Refresh</span>
-            </button>
-
-            {/* Custom pill toggle for Auto (30s) */}
-            <button
-              type="button"
-              onClick={() => setAutoRefresh((prev) => !prev)}
-              className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 transition-colors focus:outline-none focus:ring-2 focus:ring-sky-500/20 ${SHADOW_SM}`}
-              style={{
-                backgroundColor: autoRefresh ? 'var(--accent-primary)' : 'var(--bg-surface)',
-                borderColor: autoRefresh ? 'var(--accent-primary)' : 'var(--border-subtle)',
-              }}
-              role="switch"
-              aria-checked={autoRefresh}
-              aria-label="Auto refresh every 30 seconds"
-            >
-              <span
-                className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${SHADOW_SM} ${autoRefresh ? 'translate-x-6' : 'translate-x-1'}`}
-              />
-            </button>
-            <span className="hidden sm:inline text-xs text-muted-foreground">Auto (30s)</span>
-
-            <button
-              type="button"
-              onClick={handleLock}
-              className="inline-flex items-center justify-center p-1.5 rounded-lg cursor-pointer text-muted-foreground hover:text-foreground transition-colors"
-              aria-label="Lock dashboard"
-            >
-              <Lock className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      </header>
+      <AdminHeader
+        routeLabel="/grabmaster"
+        onRefresh={() => fetchStats(false)}
+        loading={loading}
+        onLock={handleLock}
+        showAutoToggle
+        autoRefresh={autoRefresh}
+        onToggleAuto={() => setAutoRefresh((prev) => !prev)}
+      />
 
       <main className="max-w-7xl mx-auto px-3 sm:px-4 py-4 space-y-4">
         {error && (

@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { BrandLogo, PlatformLogo } from './PlatformLogos';
+import { PublicHeader } from './PublicHeader';
 
 const SHADOW_SM =
   'shadow-[0px_2px_3px_-1px_rgba(0,0,0,0.1),0px_1px_0px_0px_rgba(25,28,33,0.02),0px_0px_0px_1px_rgba(25,28,33,0.08)]';
@@ -132,58 +133,17 @@ export default function LegalPages({ currentPage, onBack, onNavigate }: LegalPag
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-900" style={{ backgroundColor: 'var(--bg-page)' }}>
-      {/* Header */}
-      <header
-        className="sticky top-0 z-30 border-b backdrop-blur-md"
-        style={{
-          borderColor: 'var(--border-subtle)',
-          backgroundColor: 'rgba(255, 255, 255, 0.86)',
-        }}
-      >
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-          <button
-            type="button"
-            onClick={onBack}
-            className="flex items-center gap-2 cursor-pointer p-1.5 rounded-lg hover:bg-[var(--bg-well)] transition-colors"
-            aria-label="Back to tool"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span className="hidden sm:inline font-semibold text-sm">Back to Tool</span>
-          </button>
+      <PublicHeader />
 
-          <div className="flex-1 flex items-center justify-center">
-            <h1 className="text-sm sm:text-base font-bold tracking-tight flex items-center gap-2">
-              <BrandLogo className="h-5 w-5" />
-              Graborix
-            </h1>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onBack}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer"
-              style={{
-                backgroundColor: 'var(--bg-surface)',
-                color: 'var(--text-primary)',
-                border: '1px solid var(--border-subtle)',
-              }}
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Tool</span>
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {/* Side Navigation (Desktop) */}
-      <div className="hidden lg:block max-w-4xl mx-auto px-4 py-4">
-        <nav className="flex flex-wrap gap-2" style={{ borderColor: 'var(--border-subtle)' }}>
+      {/* Legal page switcher */}
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-4">
+        <nav className="flex flex-wrap gap-2" aria-label="Legal pages">
           {NAV_ITEMS.map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => onNavigate(item.id)}
+              aria-current={currentPage === item.id ? 'page' : undefined}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
                 currentPage === item.id
                   ? 'bg-[var(--accent-primary)] text-white shadow-sm'
@@ -196,33 +156,8 @@ export default function LegalPages({ currentPage, onBack, onNavigate }: LegalPag
         </nav>
       </div>
 
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 py-4 sm:py-8">
-        {/* Mobile Navigation Tabs */}
-        <div className="lg:hidden mb-6 overflow-x-auto pb-2">
-          <nav className="flex gap-2 min-w-max" style={{ borderColor: 'var(--border-subtle)' }}>
-            {NAV_ITEMS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onNavigate(item.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-all ${
-                  currentPage === item.id
-                    ? 'bg-[var(--accent-primary)] text-white shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground hover:bg-[var(--bg-well)]'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
-          </nav>
-        </div>
-
-        <div
-          className={`rounded-2xl p-5 sm:p-6 lg:p-8 ${SHADOW_LG}`}
-          style={{ backgroundColor: 'var(--bg-surface)' }}
-        >
-          {renderPage()}
-        </div>
+      <main className="max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+        {renderPage()}
       </main>
 
       {/* Footer */}

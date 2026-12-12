@@ -278,7 +278,15 @@ export default function App() {
   const handleSingleInputChange = (value: string) => {
     setInputUrl(value);
     setError(null);
-    setParsed(detectPlatform(value));
+    const nextParsed = detectPlatform(value);
+    setParsed(nextParsed);
+    setActivePlatformHint(
+      (Object.keys(PLATFORM_PLACEHOLDERS) as ActivePlatform[]).includes(
+        nextParsed.platform as ActivePlatform
+      )
+        ? (nextParsed.platform as ActivePlatform)
+        : 'unknown'
+    );
   };
 
   const runSingleExtraction = async (targetUrl: string, platform: SupportedPlatform) => {
@@ -343,6 +351,13 @@ export default function App() {
         const nextParsed = detectPlatform(clipText);
         setInputUrl(clipText.trim());
         setParsed(nextParsed);
+        setActivePlatformHint(
+          (Object.keys(PLATFORM_PLACEHOLDERS) as ActivePlatform[]).includes(
+            nextParsed.platform as ActivePlatform
+          )
+            ? (nextParsed.platform as ActivePlatform)
+            : 'unknown'
+        );
 
         if (nextParsed.isValid) {
           AnalyticsEvents.pasteAndGrab('clipboard');
@@ -369,6 +384,13 @@ export default function App() {
     const nextParsed = detectPlatform(pastedText);
     setInputUrl(pastedText);
     setParsed(nextParsed);
+    setActivePlatformHint(
+      (Object.keys(PLATFORM_PLACEHOLDERS) as ActivePlatform[]).includes(
+        nextParsed.platform as ActivePlatform
+      )
+        ? (nextParsed.platform as ActivePlatform)
+        : 'unknown'
+    );
     setError(null);
     setPasteHint(false);
 
@@ -537,11 +559,11 @@ export default function App() {
   }
 
   if (route === 'grabmaster') {
-    return <GrabmasterDashboard onBack={() => navigate('home')} onNavigate={navigate as (path: string) => void} />;
+    return <GrabmasterDashboard onNavigate={navigate as (path: string) => void} />;
   }
 
   if (route === 'grabmaster-logs') {
-    return <GrabmasterLogsPage onBack={() => navigate('grabmaster')} />;
+    return <GrabmasterLogsPage />;
   }
 
   if (legalRoutes.includes(route as LegalRoute)) {
@@ -655,9 +677,9 @@ export default function App() {
 
               {/* Recessed Input Well */}
               {mode === 'single' ? (
-                <form onSubmit={handleSingleSubmit} className="space-y-3">
+                <form onSubmit={handleSingleSubmit} className="space-y-3" noValidate>
                   <div
-                    className="rounded-xl border border-dashed p-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 transition-colors"
+                    className="rounded-xl border border-dashed p-3 space-y-3 transition-colors"
                     style={{
                       borderColor:
                         parsed.platform !== 'unknown'
@@ -666,10 +688,21 @@ export default function App() {
                       backgroundColor: 'var(--bg-well)',
                     }}
                   >
-                    <div className="relative flex-1 flex flex-col items-stretch">
+                    <div className="relative w-full min-w-0">
+                      <label htmlFor="single-link-url" className="sr-only">
+                        Media post URL
+                      </label>
                       <input
+                        id="single-link-url"
+                        name="url"
                         ref={inputRef}
-                        type="text"
+                        type="url"
+                        inputMode="url"
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        enterKeyHint="go"
                         value={inputUrl}
                         onChange={(e) => handleSingleInputChange(e.target.value)}
                         onPaste={handleInputPaste}
@@ -678,20 +711,14 @@ export default function App() {
                             ? PLATFORM_PLACEHOLDERS[activePlatformHint]
                             : DEFAULT_PLACEHOLDER
                         }
-                        aria-label="Media post URL"
-                        className={`w-full min-w-0 bg-transparent px-3 py-2.5 ${
-                          inputUrl.trim().length > 0 ? 'pr-24 sm:pr-28' : 'pr-3'
-                        } text-sm font-mono-tech focus:outline-none`}
+                        className="w-full block min-h-12 px-4 py-3 pr-32 sm:pr-36 rounded-lg border text-base font-mono-tech focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/35"
                         style={{
                           color: 'var(--text-primary)',
-                          WebkitMaskImage:
-                            inputUrl.trim().length > 0
-                              ? 'linear-gradient(to right, #000 calc(100% - 26px), transparent 100%)'
-                              : undefined,
-                          maskImage:
-                            inputUrl.trim().length > 0
-                              ? 'linear-gradient(to right, #000 calc(100% - 26px), transparent 100%)'
-                              : undefined,
+                          backgroundColor: 'var(--bg-surface)',
+                          borderColor:
+                            parsed.platform !== 'unknown'
+                              ? 'var(--accent-primary)'
+                              : 'var(--border-subtle)',
                         }}
                       />
 
@@ -701,11 +728,12 @@ export default function App() {
                           onClick={() => {
                             setInputUrl('');
                             setParsed({ isValid: false, platform: 'unknown', normalizedUrl: '' });
+                            setActivePlatformHint('unknown');
                             setResult(null);
                             setError(null);
                           }}
                           aria-label="Clear link"
-                          className="absolute right-20 top-2.5 p-1 rounded-md hover:opacity-75 cursor-pointer"
+                          className="absolute right-25 inset-y-0 flex items-center p-1 rounded-md hover:opacity-75 cursor-pointer"
                           style={{ color: 'var(--text-muted)' }}
                         >
                           <X className="w-4 h-4"/>
@@ -713,20 +741,22 @@ export default function App() {
                       )}
 
                       {parsed.platform !== 'unknown' && (
-                        <span
-                          className="absolute right-2 top-2.5 px-2 py-0.5 rounded-md text-xs font-semibold"
-                          style={{
-                            backgroundColor: 'var(--accent-soft)',
-                            color: 'var(--accent-ink)',
-                          }}
-                        >
-                          {PLATFORM_LABELS[parsed.platform]}
+                        <span className="absolute right-2 inset-y-0 flex items-center pointer-events-none">
+                          <span
+                            className="px-2 py-0.5 rounded-md text-xs font-semibold"
+                            style={{
+                              backgroundColor: 'var(--accent-soft)',
+                              color: 'var(--accent-ink)',
+                            }}
+                          >
+                            {PLATFORM_LABELS[parsed.platform]}
+                          </span>
                         </span>
                       )}
                     </div>
 
                     {pasteHint && (
-                      <p className="text-[11px] text-center text-muted-foreground mt-1.5 w-full" style={{ color: 'var(--text-muted)' }}>
+                      <p className="text-[11px] text-center text-muted-foreground w-full" style={{ color: 'var(--text-muted)' }}>
                         Tap &lsquo;Paste&rsquo; from your keyboard above to auto-grab
                       </p>
                     )}
@@ -734,7 +764,7 @@ export default function App() {
                     <button
                       type="submit"
                       disabled={loading || !inputUrl.trim()}
-                      className="inline-flex items-center justify-center gap-2 rounded-lg px-5 py-2.5 text-sm font-semibold text-white transition-opacity cursor-pointer disabled:opacity-40"
+                      className="w-full min-h-12 inline-flex items-center justify-center gap-2 rounded-lg px-5 py-3 text-base font-semibold text-white transition-opacity cursor-pointer disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/35"
                       style={{ backgroundColor: 'var(--accent-primary)' }}
                     >
                       {loading ? (
@@ -749,10 +779,6 @@ export default function App() {
                         </>
                       )}
                     </button>
-
-                    <p className="text-center text-[11px] text-muted-foreground mt-2 w-full" style={{ color: 'var(--text-muted)' }}>
-                      Download only content you own or have permission to use for personal, non-commercial purposes.
-                    </p>
                   </div>
                 </form>
               ) : (
@@ -822,7 +848,7 @@ export default function App() {
               )}
             </div>
 
-            <p className="mt-2.5 text-center text-xs sm:text-sm text-slate-500 leading-relaxed">
+            <p className="mt-3 text-center text-xs text-slate-500">
               Download only content you own or have permission to use for personal, non-commercial purposes.
             </p>
           </div>
@@ -1411,7 +1437,7 @@ export default function App() {
               </div>
               <h3 className="text-base font-bold">Paste or Share a Link</h3>
               <p className="text-xs sm:text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                Copy any public post URL from Facebook, Instagram, Threads, X, or LinkedIn, or share directly from your phone.
+                Copy any public post URL from Facebook, Instagram, Threads, X (Twitter), LinkedIn, TikTok, or YouTube, or share directly from your phone.
               </p>
             </div>
 

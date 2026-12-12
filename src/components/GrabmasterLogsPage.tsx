@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import {
   Activity,
   AlertCircle,
-  ArrowLeft,
   ArrowRight,
   BarChart2,
   CheckCircle,
@@ -11,14 +10,13 @@ import {
   Download,
   Globe,
   Loader2,
-  Lock,
   RefreshCw,
   Search,
   Server,
   TrendingUp,
-  Unlock,
   XCircle,
 } from 'lucide-react';
+import { AdminHeader } from './AdminHeader';
 
 interface RecentLogEntry {
   timestamp: number;
@@ -102,15 +100,7 @@ const SHADOW_LG =
 type LogFilter = 'all' | 'success' | 'failure';
 type PlatformFilter = 'all' | typeof PLATFORMS[number];
 
-interface GrabmasterLogsPageProps {
-  onBack: () => void;
-}
-
-export default function GrabmasterLogsPage({ onBack }: GrabmasterLogsPageProps) {
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
-    if (typeof window === 'undefined') return 'light';
-    return document.documentElement.classList.contains('dark') ? 'dark' : 'light';
-  });
+export default function GrabmasterLogsPage() {
   const [stats, setStats] = useState<AdminStatsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -414,61 +404,12 @@ export default function GrabmasterLogsPage({ onBack }: GrabmasterLogsPageProps) 
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-900" style={{ backgroundColor: 'var(--bg-page)' }}>
-      {/* Compact Single-Row Header */}
-      <header
-        className="sticky top-0 z-30 border-b backdrop-blur-md"
-        style={{
-          borderColor: 'var(--border-subtle)',
-          backgroundColor: theme === 'light' ? 'rgba(255, 255, 255, 0.86)' : 'rgba(21, 26, 36, 0.86)',
-        }}
-      >
-        <div className="max-w-7xl mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-2">
-          {/* Left: Back button + Title + Badge */}
-          <div className="flex items-center gap-2.5 flex-1 min-w-0">
-            <button
-              type="button"
-              onClick={onBack}
-              className="flex items-center gap-1.5 shrink-0 cursor-pointer p-1.5 rounded-lg hover:bg-[var(--bg-well)] transition-colors"
-              aria-label="Back to overview"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span className="hidden sm:inline font-semibold text-sm">Back to Overview</span>
-            </button>
-            <div className="flex items-center gap-1.5 whitespace-nowrap overflow-hidden">
-              <img src="/logo.svg" alt="Graborix Media Downloader" className="h-7 w-auto shrink-0" />
-              <h1 className="text-sm sm:text-base font-bold tracking-tight truncate">Graborix Ops</h1>
-              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded shrink-0" style={{ backgroundColor: 'var(--bg-well)', color: 'var(--text-muted)' }}>/grabmaster/logs</span>
-            </div>
-          </div>
-
-          {/* Right: Refresh, Lock */}
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => fetchStats(false)}
-              disabled={loading}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-opacity disabled:opacity-50 ${SHADOW_SM}`}
-              style={{
-                backgroundColor: 'var(--bg-surface)',
-                color: 'var(--text-primary)',
-                border: '1px solid var(--border-subtle)',
-              }}
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">Refresh</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleLock}
-              className="inline-flex items-center justify-center p-1.5 rounded-lg cursor-pointer text-muted-foreground hover:text-foreground transition-colors"
-              aria-label="Lock dashboard"
-            >
-              <Lock className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      </header>
+      <AdminHeader
+        routeLabel="/grabmaster/logs"
+        onRefresh={() => fetchStats(false)}
+        loading={loading}
+        onLock={handleLock}
+      />
 
       <main className="max-w-7xl mx-auto px-3 sm:px-4 py-4 space-y-4">
         {error && (
