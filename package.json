@@ -11,6 +11,8 @@
   },
   "dependencies": {
     "lucide-react": "^0.469.0",
+    "mp4-muxer": "^5.2.2",
+    "mp4box": "^2.6.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

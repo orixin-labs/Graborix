@@ -270,7 +270,7 @@ function HowToGuide({ onCopy, copiedItem }: { onCopy: (text: string, label: stri
             <h4 className="text-sm font-semibold mb-2" style={{ color: 'var(--text-secondary)' }}>What You Get</h4>
             <div className="flex flex-wrap gap-2">
               <Badge icon={<Film className="w-3.5 h-3.5" />} label="HD / SD MP4 Video" />
-              <Badge icon={<Music className="w-3.5 h-3.5" />} label="M4A / WAV Audio" />
+              <Badge icon={<Music className="w-3.5 h-3.5" />} label="M4A Audio" />
               <Badge icon={<FileText className="w-3.5 h-3.5" />} label="Post Caption" />
               <Badge icon={<Hash className="w-3.5 h-3.5" />} label="Hashtags" />
             </div>
@@ -358,7 +358,7 @@ const HOW_TO_FAQS = [
   },
   {
     question: 'Can I extract just the audio?',
-    answer: 'Yes. For any video, you can extract the audio track as M4A (AAC) or WAV (PCM) directly in your browser. No server-side processing required.',
+    answer: 'Yes. For any video, you can extract the audio track as M4A (AAC) directly in your browser. No server-side processing required.',
   },
   {
     question: 'Where do downloaded files go?',
@@ -546,7 +546,7 @@ function AboutPage() {
         'React 19, Tailwind CSS v4, TypeScript.',
         'Cloudflare Workers & Pages for global edge deployment.',
         'Multi-tier extraction: Edge → Hugging Face (Cobalt) → VPS Engine.',
-        'Client-side audio extraction (WAV/M4A) via WebCodecs / MediaRecorder.',
+        'Client-side audio extraction (M4A) via native AAC demuxing.',
       ]} />
 
       <LegalSection title="Contact" items={[

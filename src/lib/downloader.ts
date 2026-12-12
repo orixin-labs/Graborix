@@ -59,11 +59,3 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
     return false;
   }
 }
-
-export {
-  extractAudioFromVideo,
-  extractAudioFromVideoM4A,
-  downloadBlob,
-  type AudioExtractionProgress,
-  type AudioExtractionResult,
-} from './audioExtractor';

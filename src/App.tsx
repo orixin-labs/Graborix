@@ -48,13 +48,10 @@ import {
 } from './lib/storage';
 import {
   copyTextToClipboard,
-  downloadBlob,
-  extractAudioFromVideo,
-  extractAudioFromVideoM4A,
   readClipboardText,
   triggerStreamDownload,
-  type AudioExtractionProgress,
 } from './lib/downloader';
+import { extractM4aFromMp4Stream } from './utils/audioExtractor';
 import { trackEvent, AnalyticsEvents } from './lib/analytics';
 import { BrandLogo, PlatformLogo } from './components/PlatformLogos';
 import { PublicHeader } from './components/PublicHeader';
@@ -104,7 +101,7 @@ const FAQ_ITEMS = [
   {
     question: 'Which platforms and formats does Graborix support?',
     answer:
-      'Graborix downloads HD MP4 videos from public posts on Facebook, Instagram, Threads, X (Twitter), LinkedIn. You can also extract audio tracks (M4A/WAV) and copy post captions and hashtags when available.',
+      'Graborix downloads HD MP4 videos from public posts on Facebook, Instagram, Threads, X (Twitter), LinkedIn. You can also extract audio tracks (M4A) and copy post captions and hashtags when available.',
   },
   {
     question: 'Where are my downloaded files and history stored?',
@@ -189,7 +186,7 @@ export default function App() {
   const [lastRequestId, setLastRequestId] = useState<string | null>(null);
 
   const [pasteHint, setPasteHint] = useState(false);
-  const [audioExtracting, setAudioExtracting] = useState<{ optionId: string; progress: AudioExtractionProgress } | null>(null);
+  const [audioExtracting, setAudioExtracting] = useState<{ optionId: string; message: string } | null>(null);
 
   useEffect(() => {
     const handleBeforeInstall = (e: Event) => {
@@ -408,34 +405,30 @@ export default function App() {
     meta: { url: string; platform: SupportedPlatform; title: string }
   ) => {
     const optionId = option.id;
-    setAudioExtracting({ optionId, progress: { stage: 'fetching', progress: 0.1 } });
+    setAudioExtracting({ optionId, message: 'Extracting M4A...' });
+    setError(null);
 
     try {
-      const format = option.format === 'm4a' ? 'm4a' : 'wav';
-      let result;
-
-      if (format === 'm4a') {
-        result = await extractAudioFromVideoM4A(option.url, meta.title, (progress) => {
-          setAudioExtracting((prev) => (prev ? { ...prev, progress } : null));
-        });
-      } else {
-        result = await extractAudioFromVideo(option.url, meta.title, (progress) => {
-          setAudioExtracting((prev) => (prev ? { ...prev, progress } : null));
-        });
-      }
-
-      downloadBlob(result.blob, result.filename);
+      const filename = buildUniqueFilename(meta.title, meta.platform, 'm4a');
+      await extractM4aFromMp4Stream(option.url, filename, (status) => {
+        setAudioExtracting({ optionId, message: status });
+      });
       saveDownloadRecord({
         url: meta.url,
         platform: meta.platform,
         title: meta.title,
-        format: result.format,
+        format: 'm4a',
       });
       refreshLocalTracking();
       void bumpGlobalCounter();
       AnalyticsEvents.audioExtract(meta.platform);
     } catch (err) {
       console.error('Audio extraction failed:', err);
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Could not extract audio from this video. Please try another post.'
+      );
     } finally {
       setAudioExtracting(null);
     }
@@ -1120,13 +1113,13 @@ export default function App() {
                     {audioExtracting?.optionId === videoOptions[0].id ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" color="var(--accent-primary)" />
-                        <span className="font-mono-tech text-xs">{audioExtracting.progress.message || 'Extracting...'}</span>
+                        <span className="font-mono-tech text-xs">{audioExtracting.message || 'Extracting M4A...'}</span>
                       </>
                     ) : (
                       <>
                         <Music className="w-4 h-4" color="var(--accent-primary)" />
                         <span>Download Audio</span>
-                        <span className="font-mono-tech text-xs px-2 py-0.5 rounded" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent-ink)' }}>WAV</span>
+                        <span className="font-mono-tech text-xs px-2 py-0.5 rounded" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent-ink)' }}>M4A</span>
                       </>
                     )}
                   </button>
