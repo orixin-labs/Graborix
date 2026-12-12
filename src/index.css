@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+/* Bind Tailwind's dark: variant to the app theme toggle (.dark class on
+   <html>) instead of the OS prefers-color-scheme, so a dark OS theme never
+   forces dark surfaces while the Graborix toggle is in Light Mode. */
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
+
 :root {
   --bg-canvas: #f4f6f9;
   --bg-surface: #ffffff;

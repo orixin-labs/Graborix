@@ -1304,7 +1304,7 @@ export default function App() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            <div className="rounded-2xl border border-slate-200/90 bg-white shadow-sm text-slate-900 dark:bg-slate-900/70 dark:border-slate-800 dark:text-slate-100 p-5 space-y-3">
+            <div className="rounded-2xl border border-slate-200/90 bg-white shadow-sm text-slate-900 dark:bg-slate-900/80 dark:border-slate-800 dark:text-slate-100 p-5 space-y-3">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div
@@ -1315,16 +1315,16 @@ export default function App() {
                   </div>
                   <h3 className="text-base font-bold truncate">Paste or Share a Link</h3>
                 </div>
-                <span className="text-xs font-mono-tech text-slate-400 dark:text-slate-500 shrink-0">
+                <span className="text-xs font-mono-tech text-slate-500 font-medium dark:text-slate-400 shrink-0">
                   Step 01
                 </span>
               </div>
-              <p className="text-xs sm:text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+              <p className="text-xs sm:text-sm leading-relaxed text-slate-600 dark:text-slate-400">
                 Copy any public post URL from Facebook, Instagram, Threads, X (Twitter), LinkedIn, or share directly from your phone.
               </p>
             </div>
 
-            <div className="rounded-2xl border border-slate-200/90 bg-white shadow-sm text-slate-900 dark:bg-slate-900/70 dark:border-slate-800 dark:text-slate-100 p-5 space-y-3">
+            <div className="rounded-2xl border border-slate-200/90 bg-white shadow-sm text-slate-900 dark:bg-slate-900/80 dark:border-slate-800 dark:text-slate-100 p-5 space-y-3">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div
@@ -1335,16 +1335,16 @@ export default function App() {
                   </div>
                   <h3 className="text-base font-bold truncate">Pick Your Quality and Format</h3>
                 </div>
-                <span className="text-xs font-mono-tech text-slate-400 dark:text-slate-500 shrink-0">
+                <span className="text-xs font-mono-tech text-slate-500 font-medium dark:text-slate-400 shrink-0">
                   Step 02
                 </span>
               </div>
-              <p className="text-xs sm:text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+              <p className="text-xs sm:text-sm leading-relaxed text-slate-600 dark:text-slate-400">
                 Select HD or SD MP4 video, extract the audio track, or copy the post caption and hashtags in one tap.
               </p>
             </div>
 
-            <div className="rounded-2xl border border-slate-200/90 bg-white shadow-sm text-slate-900 dark:bg-slate-900/70 dark:border-slate-800 dark:text-slate-100 p-5 space-y-3">
+            <div className="rounded-2xl border border-slate-200/90 bg-white shadow-sm text-slate-900 dark:bg-slate-900/80 dark:border-slate-800 dark:text-slate-100 p-5 space-y-3">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div
@@ -1355,11 +1355,11 @@ export default function App() {
                   </div>
                   <h3 className="text-base font-bold truncate">Save Straight to Your Device</h3>
                 </div>
-                <span className="text-xs font-mono-tech text-slate-400 dark:text-slate-500 shrink-0">
+                <span className="text-xs font-mono-tech text-slate-500 font-medium dark:text-slate-400 shrink-0">
                   Step 03
                 </span>
               </div>
-              <p className="text-xs sm:text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+              <p className="text-xs sm:text-sm leading-relaxed text-slate-600 dark:text-slate-400">
                 Files download directly through your browser, while your download log stays saved locally on your device.
               </p>
             </div>
