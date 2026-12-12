@@ -60,6 +60,7 @@ import { trackEvent, AnalyticsEvents } from './lib/analytics';
 import { BrandLogo, PlatformLogo } from './components/PlatformLogos';
 import DownloadLogPage from './components/DownloadLogPage';
 import GrabmasterDashboard from './components/GrabmasterDashboard';
+import GrabmasterLogsPage from './components/GrabmasterLogsPage';
 import LegalPages from './components/LegalPages';
 
 const SHADOW_SM =
@@ -145,7 +146,8 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 type LegalRoute = 'how-to' | 'terms' | 'privacy' | 'dmca' | 'about' | 'contact';
-type Route = 'home' | 'log' | 'grabmaster' | LegalRoute;
+type GrabmasterRoute = 'grabmaster' | 'grabmaster-logs';
+type Route = 'home' | 'log' | GrabmasterRoute | LegalRoute;
 
 export default function App() {
   const [theme, setTheme] = useState<'dark' | 'light'>(() => getSavedTheme());
@@ -153,6 +155,7 @@ export default function App() {
   const [route, setRoute] = useState<Route>(() => {
     const path = window.location.pathname;
     if (path === '/grabmaster') return 'grabmaster';
+    if (path === '/grabmaster/logs') return 'grabmaster-logs';
     if (path.startsWith('/log')) return 'log';
     if (path.startsWith('/how-to')) return 'how-to';
     if (path.startsWith('/terms')) return 'terms';
@@ -265,6 +268,7 @@ export default function App() {
       home: '/',
       log: '/log',
       grabmaster: '/grabmaster',
+      'grabmaster-logs': '/grabmaster/logs',
       'how-to': '/how-to',
       terms: '/terms',
       privacy: '/privacy',
@@ -544,7 +548,11 @@ export default function App() {
   }
 
   if (route === 'grabmaster') {
-    return <GrabmasterDashboard onBack={() => navigate('home')} />;
+    return <GrabmasterDashboard onBack={() => navigate('home')} onNavigate={navigate as (path: string) => void} />;
+  }
+
+  if (route === 'grabmaster-logs') {
+    return <GrabmasterLogsPage onBack={() => navigate('grabmaster')} />;
   }
 
   if (legalRoutes.includes(route as LegalRoute)) {

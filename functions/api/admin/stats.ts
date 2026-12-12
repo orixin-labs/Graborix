@@ -41,6 +41,7 @@ interface AdminStatsResponse {
   allTime: TelemetryAllTime;
   today: TelemetryDaily;
   recentLogs: RecentLogEntry[];
+  historyLogs?: RecentLogEntry[];
   engineHealth: EngineHealth;
   successRate: number;
   avgLatencyMs: number;
@@ -105,15 +106,30 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     });
   }
 
+  const url = new URL(context.request.url);
+  const view = url.searchParams.get('view');
+  const isHistoryView = view === 'history';
+
   const telemetry = context.env.GRABORIX_TELEMETRY || context.env.GRABORIX_KV;
   const todayKey = `telemetry:daily:${new Date().toISOString().split('T')[0]}`;
 
   try {
-    const [allTimeRaw, todayRaw, recentRaw] = await Promise.all([
+    const fetchPromises = [
       telemetry?.get('telemetry:alltime', 'json'),
       telemetry?.get(todayKey, 'json'),
       telemetry?.get('telemetry:recent', 'json'),
-    ]);
+    ];
+
+    if (isHistoryView) {
+      fetchPromises.push(telemetry?.get('telemetry:history', 'json'));
+    }
+
+    const results = await Promise.all(fetchPromises);
+
+    const allTimeRaw = results[0];
+    const todayRaw = results[1];
+    const recentRaw = results[2];
+    const historyRaw = isHistoryView ? results[3] : undefined;
 
     const allTime: TelemetryAllTime = (allTimeRaw as TelemetryAllTime) || {
       requests: 0,
@@ -132,6 +148,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     };
 
     const recentLogs: RecentLogEntry[] = (recentRaw as RecentLogEntry[]) || [];
+    const historyLogs: RecentLogEntry[] = isHistoryView ? (historyRaw as RecentLogEntry[]) || [] : [];
 
     const successRate = allTime.requests > 0
       ? Math.round((allTime.successes / allTime.requests) * 10000) / 100
@@ -155,6 +172,10 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       successRate,
       avgLatencyMs,
     };
+
+    if (isHistoryView) {
+      response.historyLogs = historyLogs;
+    }
 
     return new Response(JSON.stringify(response), {
       headers: {

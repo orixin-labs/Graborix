@@ -3,6 +3,7 @@ import {
   Activity,
   AlertCircle,
   ArrowLeft,
+  ArrowRight,
   BarChart2,
   CheckCircle,
   ChevronDown,
@@ -14,7 +15,6 @@ import {
   RefreshCw,
   Search,
   Server,
-  Shield,
   TrendingUp,
   Unlock,
   XCircle,
@@ -104,11 +104,12 @@ const SHADOW_LG =
 
 interface GrabmasterDashboardProps {
   onBack: () => void;
+  onNavigate?: (path: string) => void;
 }
 
 type LogFilter = 'all' | 'success' | 'failure';
 
-export default function GrabmasterDashboard({ onBack }: GrabmasterDashboardProps) {
+export default function GrabmasterDashboard({ onBack, onNavigate }: GrabmasterDashboardProps) {
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     if (typeof window === 'undefined') return 'light';
     return document.documentElement.classList.contains('dark') ? 'dark' : 'light';
@@ -216,7 +217,7 @@ export default function GrabmasterDashboard({ onBack }: GrabmasterDashboardProps
       <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-900">
         <div className={`w-full max-w-md rounded-2xl p-8 ${SHADOW_LG}`} style={{ backgroundColor: 'var(--bg-surface)' }}>
           <div className="text-center mb-8">
-            <Shield className="w-12 h-12 mx-auto mb-4" style={{ color: 'var(--accent-primary)' }} />
+            <img src="/logo.svg" alt="Graborix" className="h-9 w-auto mx-auto mb-4" />
             <h1 className="text-2xl font-bold">Graborix Ops Control</h1>
             <p className="text-sm text-muted-foreground mt-1">Enter admin token to access dashboard</p>
           </div>
@@ -277,7 +278,7 @@ export default function GrabmasterDashboard({ onBack }: GrabmasterDashboardProps
       <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-900">
         <div className={`w-full max-w-md rounded-2xl p-8 ${SHADOW_LG}`} style={{ backgroundColor: 'var(--bg-surface)' }}>
           <div className="text-center mb-8">
-            <Lock className="w-12 h-12 mx-auto mb-4" style={{ color: 'var(--accent-primary)' }} />
+            <img src="/logo.svg" alt="Graborix" className="h-9 w-auto mx-auto mb-4" />
             <h1 className="text-2xl font-bold">Authentication Required</h1>
             <p className="text-sm text-muted-foreground mt-1">Invalid token. Please try again.</p>
           </div>
@@ -394,11 +395,11 @@ export default function GrabmasterDashboard({ onBack }: GrabmasterDashboardProps
     </div>
   );
 
-  const filteredLogs = stats?.recentLogs.filter((log) => {
+  const filteredLogs = (stats?.recentLogs.filter((log) => {
     if (logFilter !== 'all' && log.status !== logFilter) return false;
     if (searchQuery && !log.requestId.toLowerCase().includes(searchQuery.toLowerCase())) return false;
     return true;
-  }) || [];
+  }) || []).slice(0, 10);
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-900" style={{ backgroundColor: 'var(--bg-page)' }}>
@@ -423,7 +424,7 @@ export default function GrabmasterDashboard({ onBack }: GrabmasterDashboardProps
               <span className="hidden sm:inline font-semibold text-sm">Back to Tool</span>
             </button>
             <div className="flex items-center gap-1.5 whitespace-nowrap overflow-hidden">
-              <Shield className="w-4 h-4 shrink-0" style={{ color: 'var(--accent-primary)' }} />
+              <img src="/logo.svg" alt="Graborix Media Downloader" className="h-7 w-auto shrink-0" />
               <h1 className="text-sm sm:text-base font-bold tracking-tight truncate">Graborix Ops</h1>
               <span className="text-[10px] font-mono px-1.5 py-0.5 rounded shrink-0" style={{ backgroundColor: 'var(--bg-well)', color: 'var(--text-muted)' }}>/grabmaster</span>
             </div>
@@ -551,9 +552,22 @@ export default function GrabmasterDashboard({ onBack }: GrabmasterDashboardProps
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <h3 className="text-sm font-semibold flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
                 <BarChart2 className="w-4 h-4" />
-                Recent Extraction Logs (Last 20)
+                Latest Extraction Logs (Last 10)
               </h3>
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+                {/* View All History Button */}
+                <button
+                  type="button"
+                  onClick={() => onNavigate?.('grabmaster-logs')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-opacity ${SHADOW_SM}`}
+                  style={{
+                    backgroundColor: 'var(--accent-primary)',
+                    color: 'white',
+                  }}
+                >
+                  <ArrowRight className="w-3.5 h-3.5" />
+                  <span>View All History</span>
+                </button>
                 {/* Filter Pills */}
                 <div className="inline-flex items-center gap-1 p-0.5 rounded-lg" style={{ backgroundColor: 'var(--bg-well)' }}>
                   {(['all', 'success', 'failure'] as LogFilter[]).map((filter) => (

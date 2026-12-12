@@ -48,16 +48,19 @@ async function recordTelemetry(
     const dailyKey = `telemetry:daily:${data.dateKey}`;
     const allTimeKey = 'telemetry:alltime';
     const recentKey = 'telemetry:recent';
+    const historyKey = 'telemetry:history';
 
-    const [dailyRaw, allTimeRaw, recentRaw] = await Promise.all([
+    const [dailyRaw, allTimeRaw, recentRaw, historyRaw] = await Promise.all([
       telemetry.get(dailyKey, 'json'),
       telemetry.get(allTimeKey, 'json'),
       telemetry.get(recentKey, 'json'),
+      telemetry.get(historyKey, 'json'),
     ]);
 
     const daily = (dailyRaw as any) || { requests: 0, successes: 0, failures: 0, byPlatform: {}, byTier: {} };
     const allTime = (allTimeRaw as any) || { requests: 0, successes: 0, failures: 0, byPlatform: {}, byTier: {} };
     const recent = (recentRaw as any) || [];
+    const history = (historyRaw as any) || [];
 
     const platform = data.platform;
     const tier = data.tier;
@@ -80,7 +83,7 @@ async function recordTelemetry(
     inc(daily.byTier, tier);
     inc(allTime.byTier, tier);
 
-    recent.unshift({
+    const logEntry = {
       timestamp: Date.now(),
       requestId: data.requestId,
       platform,
@@ -88,13 +91,19 @@ async function recordTelemetry(
       status: data.status,
       latencyMs: data.latencyMs,
       errorReason: data.errorReason,
-    });
+    };
+
+    recent.unshift(logEntry);
     if (recent.length > 20) recent.pop();
+
+    history.unshift(logEntry);
+    if (history.length > 1000) history.pop();
 
     await Promise.all([
       telemetry.put(dailyKey, JSON.stringify(daily), { expirationTtl: 86400 * 7 }),
       telemetry.put(allTimeKey, JSON.stringify(allTime)),
       telemetry.put(recentKey, JSON.stringify(recent)),
+      telemetry.put(historyKey, JSON.stringify(history)),
     ]);
   } catch {
     // Telemetry failures should never affect the main request
