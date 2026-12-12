@@ -13,8 +13,8 @@ const PLATFORM_PATTERNS: Record<Exclude<SupportedPlatform, 'unknown'>, RegExp> =
   threads: /(?:https?:\/\/)?(?:www\.)?threads\.(?:net|com)\/(?:@[\w.]+\/post\/|t\/|share\/|post\/)([A-Za-z0-9_-]+)/i,
   linkedin: /(?:https?:\/\/)?(?:www\.)?(?:linkedin\.com\/(?:posts\/|feed\/update\/|video\/live\/|embed\/feed\/update\/).+|lnkd\.in\/(?:p\/|e\/)?[A-Za-z0-9_-]+)/i,
   vimeo: /(?:https?:\/\/)?(?:www\.|player\.)?vimeo\.com\/(?:video\/|manage\/videos\/)?(\d+)/i,
-  tiktok: /(?:https?:\/\/)?(?:www\.|vm\.|vt\.)?tiktok\.com\/(?:@[\w.]+\/video\/|v\/|t\/|embed\/)?(\d+)/i,
-  youtube: /(?:https?:\/\/)?(?:www\.)?(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/|v\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/i,
+  tiktok: /(?:https?:\/\/)?(?:www\.|m\.|vm\.|vt\.)?tiktok\.com\/.+/i,
+  youtube: /(?:https?:\/\/)?(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/|v\/)|youtu\.be\/).+/i,
 };
 
 export function detectPlatform(rawInput: string): ParsedUrlResult {

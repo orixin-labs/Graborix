@@ -189,28 +189,39 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     let result: ExtractionResponse | null = null;
     let resolvedTier: 'edge' | 'hf' | 'vps' = 'edge';
 
+    // Route threads URLs directly to VPS_ENGINE_URL first if configured
+    if (platform === 'threads' && context.env.VPS_ENGINE_URL) {
+      debug.vpsStatus = 'running';
+      resolvedTier = 'vps';
+      result = await extractViaVpsEngine(cleanTargetUrl, context.env.VPS_ENGINE_URL, context.env.VPS_ENGINE_SECRET);
+      debug.vpsStatus = result && result.options.length > 0 ? 'ok' : 'empty';
+    }
+
     // =====================================================================
     // TIER 1: Edge Extraction
     // =====================================================================
-    try {
-      if (platform === 'linkedin') {
-        result = await extractLinkedInPost(cleanTargetUrl);
-      } else if (platform === 'vimeo') {
-        result = await extractVimeo(cleanTargetUrl, edgeDebug);
-      } else if (platform === 'x') {
-        result = await extractX(cleanTargetUrl);
-      } else if (platform === 'threads') {
-        result = await extractThreads(cleanTargetUrl);
-      } else if (platform === 'facebook' || platform === 'instagram') {
-        result = await extractMetaMedia(cleanTargetUrl, platform);
-      } else if (platform === 'tiktok') {
-        result = await extractTikTok(cleanTargetUrl);
-      } else if (platform === 'youtube') {
-        // YouTube is handled by fallbacks (no edge extractor)
+    if (!result || result.options.length === 0) {
+      resolvedTier = 'edge';
+      try {
+        if (platform === 'linkedin') {
+          result = await extractLinkedInPost(cleanTargetUrl);
+        } else if (platform === 'vimeo') {
+          result = await extractVimeo(cleanTargetUrl, edgeDebug);
+        } else if (platform === 'x') {
+          result = await extractX(cleanTargetUrl);
+        } else if (platform === 'threads') {
+          result = await extractThreads(cleanTargetUrl);
+        } else if (platform === 'facebook' || platform === 'instagram') {
+          result = await extractMetaMedia(cleanTargetUrl, platform);
+        } else if (platform === 'tiktok') {
+          result = await extractTikTok(cleanTargetUrl);
+        } else if (platform === 'youtube') {
+          // YouTube is handled by fallbacks (no edge extractor)
+          result = null;
+        }
+      } catch {
         result = null;
       }
-    } catch {
-      result = null;
     }
 
     debug.edgeStatus = edgeDebug.vimeo
@@ -220,7 +231,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
         : 'empty';
 
     // =====================================================================
-    // TIER 2: Hugging Face (Cobalt) Fallback
+    // TIER 2: Hugging Face (Cobalt) Fallback (Cobalt as fallback only if VPS/Edge fails)
     // =====================================================================
     if ((!result || result.options.length === 0) && context.env.COBALT_FALLBACK_URL) {
       debug.cobaltStatus = 'running';
@@ -242,34 +253,15 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       // return a clean 422 instead of propagating the raw error.
       if (platform === 'threads' && (!result || result.options.length === 0)) {
         debug.cobaltStatus = 'empty';
-        const errorResponse = jsonResponse(
-          {
-            error:
-              'Could not extract video from this Threads post right now. Confirm the post is public and contains a video.',
-            debug,
-            requestId,
-          },
-          422
-        );
-        context.waitUntil(recordTelemetry(context.env.GRABORIX_TELEMETRY, {
-          dateKey,
-          platform,
-          tier: 'hf',
-          status: 'failure',
-          latencyMs: Date.now() - startTime,
-          requestId,
-          errorReason: 'Threads: Cobalt fallback returned empty result',
-        }));
-        return errorResponse;
+      } else {
+        debug.cobaltStatus = result && result.options.length > 0 ? 'ok' : 'empty';
       }
-
-      debug.cobaltStatus = result && result.options.length > 0 ? 'ok' : 'empty';
     }
 
     // =====================================================================
-    // TIER 3: VPS Engine Fallback (if configured)
+    // TIER 3: VPS Engine Fallback (for non-threads or if threads VPS wasn't tried)
     // =====================================================================
-    if ((!result || result.options.length === 0) && context.env.VPS_ENGINE_URL) {
+    if ((!result || result.options.length === 0) && context.env.VPS_ENGINE_URL && platform !== 'threads') {
       debug.vpsStatus = 'running';
       resolvedTier = 'vps';
 
@@ -555,22 +547,31 @@ async function extractViaVpsEngine(
 
     // Handle formats array (yt-dlp style)
     if (Array.isArray(resultObj.formats) && resultObj.formats.length > 0) {
+      const audioFormats = resultObj.formats.filter((f: any) => (f.vcodec === 'none' || !f.vcodec) && f.url);
+      const bestAudio = audioFormats.sort((a: any, b: any) => (b.abr || b.tbr || 0) - (a.abr || a.tbr || 0))[0];
+      const defaultAudioUrl = bestAudio?.url || audioFormats[0]?.url;
+
       for (const fmt of resultObj.formats) {
         if (!fmt.url) continue;
-        const isAudio = fmt.vcodec === 'none' || fmt.acodec !== 'none' && fmt.vcodec === 'none';
-        const height = fmt.height || fmt.resolution?.match(/(\d+)x/)?.[1];
-        const width = fmt.width || fmt.resolution?.match(/x(\d+)/)?.[1];
+        const isAudio = fmt.vcodec === 'none' || (fmt.acodec !== 'none' && fmt.vcodec === 'none');
+        const heightNum = fmt.height || (typeof fmt.resolution === 'string' ? parseInt(fmt.resolution.split('x')[1] || '0') : 0);
+        const widthNum = fmt.width || (typeof fmt.resolution === 'string' ? parseInt(fmt.resolution.split('x')[0] || '0') : 0);
+
+        const isVideoOnly = !isAudio && (fmt.acodec === 'none' || !fmt.acodec);
+        const requiresMux = isVideoOnly && Boolean(defaultAudioUrl) && (heightNum >= 1080 || /1080|4k|2160/i.test(fmt.quality || fmt.format_note || fmt.resolution || ''));
 
         options.push({
           id: `vps-${fmt.format_id || options.length}`,
-          quality: fmt.quality || fmt.format_note || (isAudio ? 'Audio' : `${height || '?'}p`),
+          quality: fmt.quality || fmt.format_note || (isAudio ? 'Audio' : `${heightNum || '?'}p`),
           format: isAudio ? 'm4a' : 'mp4',
           kind: isAudio ? 'audio' : 'video',
           url: fmt.url,
-          width: width ? parseInt(width) : undefined,
-          height: height ? parseInt(height) : undefined,
-          resolution: height && width ? `${width}x${height}` : fmt.resolution,
+          width: widthNum ? parseInt(widthNum.toString()) : undefined,
+          height: heightNum ? parseInt(heightNum.toString()) : undefined,
+          resolution: heightNum && widthNum ? `${widthNum}x${heightNum}` : fmt.resolution,
           ext: isAudio ? 'm4a' : 'mp4',
+          requiresMux: requiresMux ? true : undefined,
+          audioUrl: requiresMux ? defaultAudioUrl : undefined,
         });
 
         if (!isAudio) {
@@ -578,13 +579,15 @@ async function extractViaVpsEngine(
             type: 'video',
             url: fmt.url,
             thumbnail: resultObj.thumbnail,
-            width: width ? parseInt(width) : undefined,
-            height: height ? parseInt(height) : undefined,
+            width: widthNum ? parseInt(widthNum.toString()) : undefined,
+            height: heightNum ? parseInt(heightNum.toString()) : undefined,
             formats: [{
-              quality: fmt.quality || fmt.format_note || `${height || '?'}p`,
-              resolution: height && width ? `${width}x${height}` : fmt.resolution,
+              quality: fmt.quality || fmt.format_note || `${heightNum || '?'}p`,
+              resolution: heightNum && widthNum ? `${widthNum}x${heightNum}` : fmt.resolution,
               url: fmt.url,
               ext: 'mp4',
+              requiresMux: requiresMux ? true : undefined,
+              audioUrl: requiresMux ? defaultAudioUrl : undefined,
             }],
           });
         }

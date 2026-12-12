@@ -52,6 +52,7 @@ export default {
     if (pathname === '/api/extract') {
       if (request.method === 'OPTIONS') return preflight();
       if (request.method === 'POST') {
+        // Routes threads URLs directly to VPS_ENGINE_URL first, with Cobalt fallback only if VPS fails
         return onExtractPost(buildContext(request, env, ctx, '/api/extract'));
       }
       return methodNotAllowed();

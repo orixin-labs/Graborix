@@ -20,6 +20,8 @@ export interface MediaOption {
   height?: number;
   resolution?: string;
   ext?: string;
+  requiresMux?: boolean;
+  audioUrl?: string;
 }
 
 export interface MediaItem {
@@ -33,6 +35,8 @@ export interface MediaItem {
     resolution?: string;
     url: string;
     ext?: string;
+    requiresMux?: boolean;
+    audioUrl?: string;
   }>;
 }
 
