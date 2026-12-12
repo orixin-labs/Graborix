@@ -55,7 +55,6 @@ import {
   triggerStreamDownload,
   type AudioExtractionProgress,
 } from './lib/downloader';
-import { muxVideoAndAudioInBrowser } from './utils/browserMuxer';
 import { trackEvent, AnalyticsEvents } from './lib/analytics';
 import { BrandLogo, PlatformLogo } from './components/PlatformLogos';
 import { PublicHeader } from './components/PublicHeader';
@@ -80,8 +79,6 @@ const PLATFORM_LABELS: Record<SupportedPlatform, string> = {
   threads: 'Threads',
   linkedin: 'LinkedIn',
   vimeo: 'Vimeo',
-  tiktok: 'TikTok',
-  youtube: 'YouTube',
   unknown: 'Link',
 };
 
@@ -96,8 +93,6 @@ const PLATFORM_CARDS: Array<{
   { id: 'threads', shortLabel: 'Threads' },
   { id: 'x', shortLabel: 'X' },
   { id: 'linkedin', shortLabel: 'LinkedIn' },
-  { id: 'tiktok', shortLabel: 'TikTok' },
-  { id: 'youtube', shortLabel: 'YouTube' },
 ];
 
 const PLATFORM_PLACEHOLDERS: Record<ActivePlatform, string> = {
@@ -106,8 +101,6 @@ const PLATFORM_PLACEHOLDERS: Record<ActivePlatform, string> = {
   threads: 'https://www.threads.com/@user/post/...',
   x: 'https://x.com/user/status/...',
   linkedin: 'https://www.linkedin.com/posts/...',
-  tiktok: 'https://www.tiktok.com/@user/video/...',
-  youtube: 'https://www.youtube.com/watch?v=...',
 };
 
 const DEFAULT_PLACEHOLDER =
@@ -117,7 +110,7 @@ const FAQ_ITEMS = [
   {
     question: 'Which platforms and formats does Graborix support?',
     answer:
-      'Graborix downloads HD MP4 videos from public posts on Facebook, Instagram, Threads, X (Twitter), LinkedIn, TikTok, and YouTube (including Shorts). You can also extract audio tracks (M4A/WAV) and copy post captions and hashtags when available.',
+      'Graborix downloads HD MP4 videos from public posts on Facebook, Instagram, Threads, X (Twitter), LinkedIn. You can also extract audio tracks (M4A/WAV) and copy post captions and hashtags when available.',
   },
   {
     question: 'Where are my downloaded files and history stored?',
@@ -137,7 +130,7 @@ const FAQ_ITEMS = [
   {
     question: 'How do I copy a video link from each platform?',
     answer:
-      'Open any public post on Facebook, Instagram, Threads, X (Twitter), LinkedIn, TikTok, or YouTube, tap the Share or three-dot menu icon, and choose Copy link. Then paste it into Graborix or tap Paste & Grab.',
+      'Open any public post on Facebook, Instagram, Threads, X (Twitter), LinkedIn, tap the Share or three-dot menu icon, and choose Copy link. Then paste it into Graborix or tap Paste & Grab.',
   },
 ];
 
@@ -202,7 +195,6 @@ export default function App() {
 
   const [pasteHint, setPasteHint] = useState(false);
   const [audioExtracting, setAudioExtracting] = useState<{ optionId: string; progress: AudioExtractionProgress } | null>(null);
-  const [muxingState, setMuxingState] = useState<{ optionId: string; status: string } | null>(null);
 
   useEffect(() => {
     const handleBeforeInstall = (e: Event) => {
@@ -332,7 +324,7 @@ export default function App() {
   const handleSingleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!parsed.isValid) {
-      setError('Paste a valid public link from Facebook, Instagram, Threads, X, LinkedIn, TikTok, or YouTube.');
+      setError('Paste a valid public link from Facebook, Instagram, Threads, X, or LinkedIn.');
       return;
     }
     await runSingleExtraction(parsed.normalizedUrl, parsed.platform);
@@ -457,58 +449,39 @@ export default function App() {
     }
   };
 
+  const downloadCounterRef = useRef(0);
+
+  const buildUniqueFilename = (title: string, platform: SupportedPlatform, format: string, index?: number): string => {
+    const slug = (title || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40)
+      .replace(/-+$/g, '');
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+    downloadCounterRef.current += 1;
+    const seq = index !== undefined ? index + 1 : downloadCounterRef.current;
+    return `graborix-${platform}${slug ? `-${slug}` : ''}-${stamp}-${seq}`;
+  };
+
   const handleOptionDownload = async (
     option: MediaOption,
     meta: { url: string; platform: SupportedPlatform; title: string }
   ) => {
-    if (option.requiresMux && option.audioUrl) {
-      setMuxingState({ optionId: option.id, status: 'Merging HD video & audio in your browser...' });
-      try {
-        await muxVideoAndAudioInBrowser(
-          option.url,
-          option.audioUrl,
-          `${meta.title.replace(/[^a-zA-Z0-9-_]/g, '_')}_${option.quality}.mp4`,
-          (stage) => {
-            setMuxingState({ optionId: option.id, status: stage });
-          }
-        );
-        saveDownloadRecord({
-          url: meta.url,
-          platform: meta.platform,
-          title: meta.title,
-          format: 'mp4',
-        });
-        refreshLocalTracking();
-        void bumpGlobalCounter();
-        AnalyticsEvents.mediaDownload(meta.platform, option.kind, option.resolution);
-      } catch (err) {
-        console.error('Browser muxing failed, falling back to direct download:', err);
-        triggerStreamDownload(option.url, meta.title, option.format);
-        saveDownloadRecord({
-          url: meta.url,
-          platform: meta.platform,
-          title: meta.title,
-          format: option.format,
-        });
-        refreshLocalTracking();
-        void bumpGlobalCounter();
-      } finally {
-        setMuxingState(null);
-      }
-    } else {
-      triggerStreamDownload(option.url, meta.title, option.format);
-      saveDownloadRecord({
-        url: meta.url,
-        platform: meta.platform,
-        title: meta.title,
-        format: option.format,
-      });
-      refreshLocalTracking();
-      void bumpGlobalCounter();
-      AnalyticsEvents.mediaDownload(meta.platform, option.kind, option.resolution);
-    }
+    const filename = buildUniqueFilename(meta.title, meta.platform, option.format);
+    triggerStreamDownload(option.url, filename, option.format);
+    saveDownloadRecord({
+      url: meta.url,
+      platform: meta.platform,
+      title: meta.title,
+      format: option.format,
+    });
+    refreshLocalTracking();
+    void bumpGlobalCounter();
+    AnalyticsEvents.mediaDownload(meta.platform, option.kind, option.resolution);
   };
-
   const handleCopyMeta = async (type: 'caption' | 'hashtags', text: string) => {
     const ok = await copyTextToClipboard(text);
     if (ok) {
@@ -587,8 +560,21 @@ export default function App() {
     setBatchRunning(false);
   };
 
-  const videoOptions = result?.options.filter((o) => o.kind === 'video') || [];
+  const resolutionHeight = (o: MediaOption): number => {
+    if (o.height) return o.height;
+    const m = (o.resolution || '').match(/(\d+)x(\d+)/);
+    if (m) return Number(m[2]);
+    const q = o.quality || '';
+    const qm = q.match(/(\d{3,4})p/i);
+    if (qm) return Number(qm[1]);
+    if (/original|hd/i.test(q)) return 1080;
+    return 0;
+  };
+  const videoOptions = [...(result?.options.filter((o) => o.kind === 'video') || [])]
+    .sort((a, b) => resolutionHeight(b) - resolutionHeight(a));
+  const imageOptions = result?.options.filter((o) => o.kind !== 'video' && o.kind !== 'audio') || [];
   const audioOptions = result?.options.filter((o) => o.kind === 'audio') || [];
+  const singleAudioOption = audioOptions[0];
 
   const legalRoutes: LegalRoute[] = ['how-to', 'terms', 'privacy', 'dmca', 'about', 'contact'];
 
@@ -808,7 +794,7 @@ export default function App() {
                       {loading ? (
                         <>
                           <Loader2 className="w-4 h-4 animate-spin"/>
-                          <span>Fetching</span>
+                          <span>Grabbing...</span>
                         </>
                       ) : (
                         <>
@@ -901,7 +887,7 @@ export default function App() {
               {(result.mediaItems && result.mediaItems.length > 0) && (
                 <div className="space-y-4">
                   <h3 className="text-sm font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                    {result.mediaItems.length} item{result.mediaItems.length > 1 ? 's' : ''} in this post
+                    {result.mediaItems.length} items in this post
                   </h3>
                   <div
                     className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
@@ -947,114 +933,6 @@ export default function App() {
                             >
                               {item.width}x{item.height}
                             </span>
-                          )}
-                          {item.formats && item.formats.length > 0 && (
-                            <div className="flex flex-wrap gap-1.5">
-                              {item.formats.map((fmt, fmtIdx) => (
-                               <button
-                                   key={fmtIdx}
-                                   type="button"
-                                   disabled={muxingState?.optionId === `${idx}-${fmtIdx}`}
-                                   onClick={() =>
-                                     handleOptionDownload(
-                                       {
-                                         id: `${idx}-${fmtIdx}`,
-                                         quality: fmt.quality,
-                                         format: (fmt.ext === 'm4a' ? 'm4a' : 'mp4') as 'mp4' | 'm4a' | 'mp3',
-                                         kind: fmt.ext === 'm4a' ? 'audio' : 'video',
-                                         url: fmt.url,
-                                         resolution: fmt.resolution,
-                                         width: item.width,
-                                         height: item.height,
-                                         requiresMux: fmt.requiresMux,
-                                         audioUrl: fmt.audioUrl,
-                                       },
-                                       {
-                                         url: parsed.normalizedUrl,
-                                         platform: result.platform,
-                                         title: result.title,
-                                       }
-                                     )
-                                   }
-                                   className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-opacity hover:opacity-85 disabled:opacity-75"
-                                   style={{
-                                     backgroundColor: fmt.ext === 'm4a' ? 'var(--bg-well)' : 'var(--accent-primary)',
-                                     color: fmt.ext === 'm4a' ? 'var(--text-primary)' : 'white',
-                                   }}
-                                 >
-                                   {muxingState?.optionId === `${idx}-${fmtIdx}` ? (
-                                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                   ) : fmt.ext === 'm4a' ? (
-                                     <Music className="w-3.5 h-3.5" color="var(--accent-primary)" />
-                                   ) : (
-                                     <Download className="w-3.5 h-3.5" />
-                                   )}
-                                   <span>{muxingState?.optionId === `${idx}-${fmtIdx}` ? muxingState.status : fmt.quality}</span>
-                                   {fmt.resolution && !muxingState?.optionId && (
-                                     <span className="font-mono-tech text-[10px] px-1.5 py-0.5 rounded"
-                                       style={{
-                                         backgroundColor: fmt.ext === 'm4a' ? 'var(--accent-soft)' : 'rgba(255,255,255,0.2)',
-                                         color: fmt.ext === 'm4a' ? 'var(--accent-ink)' : 'white',
-                                       }}
-                                     >
-                                       {fmt.resolution}
-                                     </span>
-                                   )}
-                                 </button>
-                              ))}
-                            </div>
-                          )}
-                          {item.type === 'video' && item.url && !item.formats?.length && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleOptionDownload(
-                                  {
-                                    id: `item-${idx}`,
-                                    quality: 'Original',
-                                    format: 'mp4',
-                                    kind: 'video',
-                                    url: item.url,
-                                    width: item.width,
-                                    height: item.height,
-                                  },
-                                  {
-                                    url: parsed.normalizedUrl,
-                                    platform: result.platform,
-                                    title: result.title,
-                                  }
-                                )
-                              }
-                              className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold text-white cursor-pointer"
-                              style={{ backgroundColor: 'var(--accent-primary)' }}
-                            >
-                              <Download className="w-4 h-4" />
-                              <span>Download Video</span>
-                              {item.width && item.height && (
-                                <span className="font-mono-tech text-xs bg-white/20 px-2 py-0.5 rounded">
-                                  {item.width}x{item.height}
-                                </span>
-                              )}
-                            </button>
-                          )}
-                          {item.type === 'image' && item.url && (
-                            <a
-                              href={item.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-sm font-medium cursor-pointer"
-                              style={{ backgroundColor: 'var(--bg-well)', color: 'var(--text-primary)', border: '1px solid var(--border-subtle)' }}
-                            >
-                              <ArrowDownToLine className="w-4 h-4" />
-                              <span>Save Image</span>
-                              {item.width && item.height && (
-                                <span className="font-mono-tech text-xs px-2 py-0.5 rounded"
-                                  style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent-ink)' }}
-                                >
-                                  {item.width}x{item.height}
-                                </span>
-                              )}
-                            </a>
                           )}
                         </div>
                       </div>
@@ -1176,7 +1054,6 @@ export default function App() {
                     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                       <button
                         type="button"
-                        disabled={muxingState?.optionId === opt.id}
                         onClick={() =>
                           handleOptionDownload(opt, {
                             url: parsed.normalizedUrl,
@@ -1188,14 +1065,8 @@ export default function App() {
                         style={{ backgroundColor: 'var(--accent-primary)' }}
                       >
                         <span className="flex items-center gap-2">
-                          {muxingState?.optionId === opt.id ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                          ) : (
-                            <Download className="w-4 h-4" />
-                          )}
-                          <span>
-                            {muxingState?.optionId === opt.id ? muxingState.status : opt.quality}
-                          </span>
+                          <Download className="w-4 h-4" />
+                          <span>{opt.quality}</span>
                         </span>
                         <span className="flex items-center gap-1.5">
                           <span className="font-mono-tech text-xs bg-white/20 px-2 py-0.5 rounded">
@@ -1214,46 +1085,12 @@ export default function App() {
                         </span>
                       </button>
 
-                      {/* Client-side Audio Extraction Button */}
-                      <button
-                        type="button"
-                        onClick={() => handleAudioExtract(opt, {
-                          url: parsed.normalizedUrl,
-                          platform: result.platform,
-                          title: result.title,
-                        })}
-                        disabled={audioExtracting?.optionId === opt.id}
-                        className={`flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium cursor-pointer transition-opacity disabled:opacity-50 ${SHADOW_SM}`}
-                        style={{
-                          backgroundColor: 'var(--bg-surface)',
-                          color: 'var(--text-primary)',
-                          border: '1px solid var(--border-subtle)',
-                        }}
-                      >
-                        {audioExtracting?.optionId === opt.id ? (
-                          <>
-                            <Loader2 className="w-4 h-4 animate-spin" color="var(--accent-primary)" />
-                            <span className="font-mono-tech text-xs">
-                              {audioExtracting.progress.message || 'Extracting...'}
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            <Music className="w-4 h-4" color="var(--accent-primary)" />
-                            <span>Extract Audio</span>
-                            <span className="font-mono-tech text-xs px-2 py-0.5 rounded"
-                              style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent-ink)' }}>
-                              WAV
-                            </span>
-                          </>
-                        )}
-                      </button>
                     </div>
                   </div>
                 ))}
 
-                {/* Audio Options (server-provided) */}
-                {audioOptions.map((opt) => (
+                {/* Image Options (genuine carousel items) */}
+                {imageOptions.map((opt, idx) => (
                   <button
                     key={opt.id}
                     type="button"
@@ -1264,24 +1101,67 @@ export default function App() {
                         title: result.title,
                       })
                     }
-                    className={`flex items-center justify-between px-4 py-3 rounded-xl text-sm font-semibold transition-opacity cursor-pointer hover:opacity-85 ${SHADOW_SM}`}
-                    style={{ backgroundColor: 'var(--bg-well)' }}
+                    className={`w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-medium cursor-pointer transition-opacity hover:opacity-85 ${SHADOW_SM}`}
+                    style={{ backgroundColor: 'var(--bg-well)', color: 'var(--text-primary)', border: '1px solid var(--border-subtle)' }}
                   >
                     <span className="flex items-center gap-2">
-                      <Music className="w-4 h-4" color="var(--accent-primary)" />
-                      <span>{opt.quality}</span>
+                      <Download className="w-4 h-4" />
+                      <span>{opt.quality || `Image ${idx + 1}`}</span>
                     </span>
-                    <span
-                      className="font-mono-tech text-xs px-2 py-0.5 rounded"
-                      style={{
-                        backgroundColor: 'var(--accent-soft)',
-                        color: 'var(--accent-ink)',
-                      }}
-                    >
-                      M4A
+                    <span className="font-mono-tech text-xs px-2 py-0.5 rounded" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent-ink)' }}>
+                      IMG
                     </span>
                   </button>
                 ))}
+
+                {/* Single Download Audio button at the very bottom */}
+                {singleAudioOption ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleOptionDownload(singleAudioOption, {
+                        url: parsed.normalizedUrl,
+                        platform: result.platform,
+                        title: result.title,
+                      })
+                    }
+                    className={`w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-semibold transition-opacity cursor-pointer hover:opacity-85 ${SHADOW_SM}`}
+                    style={{ backgroundColor: 'var(--bg-well)', color: 'var(--text-primary)', border: '1px solid var(--border-subtle)' }}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Music className="w-4 h-4" color="var(--accent-primary)" />
+                      <span>Download Audio</span>
+                    </span>
+                    <span className="font-mono-tech text-xs px-2 py-0.5 rounded" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent-ink)' }}>
+                      M4A
+                    </span>
+                  </button>
+                ) : videoOptions[0] ? (
+                  <button
+                    type="button"
+                    onClick={() => handleAudioExtract(videoOptions[0], {
+                      url: parsed.normalizedUrl,
+                      platform: result.platform,
+                      title: result.title,
+                    })}
+                    disabled={audioExtracting?.optionId === videoOptions[0].id}
+                    className={`w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-semibold cursor-pointer transition-opacity disabled:opacity-50 ${SHADOW_SM}`}
+                    style={{ backgroundColor: 'var(--bg-surface)', color: 'var(--text-primary)', border: '1px solid var(--border-subtle)' }}
+                  >
+                    {audioExtracting?.optionId === videoOptions[0].id ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" color="var(--accent-primary)" />
+                        <span className="font-mono-tech text-xs">{audioExtracting.progress.message || 'Extracting...'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Music className="w-4 h-4" color="var(--accent-primary)" />
+                        <span>Download Audio</span>
+                        <span className="font-mono-tech text-xs px-2 py-0.5 rounded" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent-ink)' }}>WAV</span>
+                      </>
+                    )}
+                  </button>
+                ) : null}
               </div>
 
               {/* Micro-Consent Notice */}
@@ -1310,7 +1190,7 @@ export default function App() {
                       </span>
                       <span style={{ color: 'var(--text-muted)' }}>
                         {item.status === 'pending' && 'Queued'}
-                        {item.status === 'extracting' && 'Fetching...'}
+                        {item.status === 'extracting' && 'Grabbing...'}
                         {item.status === 'ready' && 'Ready'}
                         {item.status === 'error' && (item.error || 'Unavailable')}
                       </span>
@@ -1487,7 +1367,7 @@ export default function App() {
               </div>
               <h3 className="text-base font-bold">Paste or Share a Link</h3>
               <p className="text-xs sm:text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                Copy any public post URL from Facebook, Instagram, Threads, X (Twitter), LinkedIn, TikTok, or YouTube, or share directly from your phone.
+                Copy any public post URL from Facebook, Instagram, Threads, X (Twitter), LinkedIn, or share directly from your phone.
               </p>
             </div>
 
@@ -1655,7 +1535,7 @@ export default function App() {
               Graborix is a free downloader by Orixin Labs for public videos, audio, and captions from social platforms.
             </p>
             <p className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-              Not affiliated with, endorsed by, or sponsored by Meta Platforms, Inc., ByteDance Ltd., X Corp., LinkedIn Corporation, or Google LLC.
+              Not affiliated with, endorsed by, or sponsored by Meta Platforms, Inc., X Corp., or LinkedIn Corporation.
             </p>
             <p className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
               Zero media hosting: files stream directly from source CDNs to your device.

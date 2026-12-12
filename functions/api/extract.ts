@@ -130,7 +130,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     // 1. Check Cloudflare Edge Cache (1-hour TTL) to prevent upstream rate limits
     const cache = caches.default;
     const cacheKey = new Request(
-      `https://graborix.internal/v7/extract?url=${encodeURIComponent(targetUrl)}`
+      `https://graborix.internal/v8/extract?url=${encodeURIComponent(targetUrl)}`
     );
     const cachedMatch = await cache.match(cacheKey);
     if (cachedMatch) {
@@ -163,10 +163,6 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       cleanTargetUrl = cleanTargetUrl.split('?')[0];
     } else if (platform === 'vimeo') {
       cleanTargetUrl = cleanTargetUrl.split('?')[0];
-    } else if (platform === 'tiktok') {
-      cleanTargetUrl = cleanTargetUrl.split('?')[0];
-    } else if (platform === 'youtube') {
-      cleanTargetUrl = cleanTargetUrl.split('?')[0];
     }
 
     // Canonical URL handed to the external fallback: always resolved, never a /share/ link
@@ -189,8 +185,8 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     let result: ExtractionResponse | null = null;
     let resolvedTier: 'edge' | 'hf' | 'vps' = 'edge';
 
-    // Route YouTube, Threads, and TikTok URLs directly to VPS_ENGINE_URL first if configured
-    if ((platform === 'threads' || platform === 'youtube' || platform === 'tiktok') && context.env.VPS_ENGINE_URL) {
+    // Route Threads URLs directly to VPS_ENGINE_URL first if configured
+    if (platform === 'threads' && context.env.VPS_ENGINE_URL) {
       debug.vpsStatus = 'running';
       resolvedTier = 'vps';
       result = await extractViaVpsEngine(cleanTargetUrl, context.env.VPS_ENGINE_URL, context.env.VPS_ENGINE_SECRET);
@@ -213,11 +209,6 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
           result = await extractThreads(cleanTargetUrl);
         } else if (platform === 'facebook' || platform === 'instagram') {
           result = await extractMetaMedia(cleanTargetUrl, platform);
-        } else if (platform === 'tiktok') {
-          result = await extractTikTok(cleanTargetUrl);
-        } else if (platform === 'youtube') {
-          // YouTube is handled by fallbacks (no edge extractor)
-          result = null;
         }
       } catch {
         result = null;
@@ -259,9 +250,9 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     }
 
     // =====================================================================
-    // TIER 3: VPS Engine Fallback (for non-threads/youtube/tiktok or if primary wasn't tried)
+    // TIER 3: VPS Engine Fallback (for non-threads or if primary wasn't tried)
     // =====================================================================
-    if ((!result || result.options.length === 0) && context.env.VPS_ENGINE_URL && platform !== 'threads' && platform !== 'youtube') {
+    if ((!result || result.options.length === 0) && context.env.VPS_ENGINE_URL && platform !== 'threads') {
       debug.vpsStatus = 'running';
       resolvedTier = 'vps';
 
@@ -300,24 +291,78 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       return true;
     });
 
+    // Single-video normalization: quality variants of one video share one
+    // preview item (formats carry the variants) instead of false carousel
+    // cards. Genuine multi-item posts (distinct thumbnails / images) pass through.
+    {
+      const videoOpts = result.options.filter((o) => o.kind === 'video');
+      const sortDesc = (a: MediaOption, b: MediaOption) => {
+        const ah = a.height || Number((a.resolution || '').split('x')[1]) || 0;
+        const bh = b.height || Number((b.resolution || '').split('x')[1]) || 0;
+        return bh - ah;
+      };
+      videoOpts.sort(sortDesc);
+      result.options = [
+        ...videoOpts,
+        ...result.options.filter((o) => o.kind !== 'video'),
+      ];
+      const items = result.mediaItems || [];
+      if (items.length > 1 && items.every((i) => i.type === 'video')) {
+        const thumbs = new Set(items.map((i) => i.thumbnail || result.thumbnail || ''));
+        const itemUrlsAllOptions = items.every((i) => videoOpts.some((o) => o.url === i.url));
+        if (thumbs.size <= 1 && itemUrlsAllOptions && videoOpts.length > 0) {
+          const first = items[0];
+          result.mediaItems = [{
+            ...first,
+            url: videoOpts[0].url,
+            formats: videoOpts.map((o) => ({
+              quality: o.quality,
+              resolution: o.resolution,
+              url: o.url,
+              ext: 'mp4',
+            })),
+          }];
+        }
+      }
+    }
+
     // Enrich mediaItems with dimensions if not already present
     if (result.mediaItems && result.mediaItems.length > 0) {
       result.mediaItems = result.mediaItems.map((item) => enrichMediaItem(item, result!.options));
     } else if (result.options.length > 0) {
-      // Create mediaItems from options if not present (backward compatibility)
-      result.mediaItems = result.options.map((opt, idx) => ({
-        type: opt.kind === 'video' ? 'video' : 'image' as 'video' | 'image',
-        url: opt.url,
-        thumbnail: result.thumbnail,
-        width: opt.width,
-        height: opt.height,
-        formats: [{
-          quality: opt.quality,
-          resolution: opt.resolution,
+      // Create mediaItems from options if not present (backward compatibility).
+      // All-video options are quality variants of a single video: one item.
+      const videoOnly = result.options.filter((o) => o.kind === 'video');
+      if (videoOnly.length === result.options.length && videoOnly.length > 0) {
+        const first = videoOnly[0];
+        result.mediaItems = [{
+          type: 'video',
+          url: first.url,
+          thumbnail: result.thumbnail,
+          width: first.width,
+          height: first.height,
+          formats: videoOnly.map((opt) => ({
+            quality: opt.quality,
+            resolution: opt.resolution,
+            url: opt.url,
+            ext: opt.format,
+          })),
+        }];
+      } else {
+        result.mediaItems = result.options.map((opt) => ({
+          type: opt.kind === 'video' ? 'video' : 'image' as 'video' | 'image',
           url: opt.url,
-          ext: opt.format,
-        }],
-      }));
+          thumbnail: result.thumbnail,
+          width: opt.width,
+          height: opt.height,
+          formats: [{
+            quality: opt.quality,
+            resolution: opt.resolution,
+            url: opt.url,
+            ext: opt.format,
+          }],
+        }));
+      }
     }
 
     // Route thumbnails through our proxy if hosted on Meta CDNs to avoid CORP blocking
@@ -390,128 +435,6 @@ function enrichMediaItem(item: MediaItem, options: MediaOption[]): MediaItem {
 }
 
 // =====================================================================
-// TikTok Extraction (Tier 1 - Edge)
-// =====================================================================
-async function extractTikTok(url: string): Promise<ExtractionResponse | null> {
-  try {
-    // Extract video ID from various TikTok URL formats
-    const videoIdMatch = url.match(/(?:tiktok\.com\/(?:@[\w.]+\/video\/|v\/|t\/|embed\/)?|vm\.tiktok\.com\/|vt\.tiktok\.com\/)(\d+)/i);
-    if (!videoIdMatch) return null;
-
-    const apiUrl = `https://www.tikwm.com/api/?url=${encodeURIComponent(url)}&hd=1`;
-    const res = await fetch(apiUrl, {
-      headers: {
-        'User-Agent': USER_AGENT,
-        Accept: 'application/json',
-      },
-      signal: AbortSignal.timeout(15000),
-    });
-
-    if (!res.ok) return null;
-    const data = (await res.json()) as any;
-
-    if (!data.data || data.code !== 0) return null;
-
-    const videoData = data.data;
-    const options: MediaOption[] = [];
-    const mediaItems: MediaItem[] = [];
-
-    // HD video (watermark-free)
-    if (videoData.hdplay) {
-      options.push({
-        id: 'tiktok-hd',
-        quality: 'HD (No Watermark)',
-        format: 'mp4',
-        kind: 'video',
-        url: videoData.hdplay,
-        width: videoData.width,
-        height: videoData.height,
-        resolution: videoData.width && videoData.height ? `${videoData.width}x${videoData.height}` : undefined,
-      });
-      mediaItems.push({
-        type: 'video',
-        url: videoData.hdplay,
-        thumbnail: videoData.cover,
-        width: videoData.width,
-        height: videoData.height,
-        formats: [{
-          quality: 'HD (No Watermark)',
-          resolution: videoData.width && videoData.height ? `${videoData.width}x${videoData.height}` : undefined,
-          url: videoData.hdplay,
-          ext: 'mp4',
-        }],
-      });
-    }
-
-    // Standard video (with watermark)
-    if (videoData.play && videoData.play !== videoData.hdplay) {
-      options.push({
-        id: 'tiktok-sd',
-        quality: 'SD (With Watermark)',
-        format: 'mp4',
-        kind: 'video',
-        url: videoData.play,
-        width: videoData.width,
-        height: videoData.height,
-        resolution: videoData.width && videoData.height ? `${videoData.width}x${videoData.height}` : undefined,
-      });
-    }
-
-    // Audio
-    if (videoData.music) {
-      options.push({
-        id: 'tiktok-audio',
-        quality: 'Original Audio',
-        format: 'm4a',
-        kind: 'audio',
-        url: videoData.music,
-      });
-    }
-
-    // Carousel images
-    if (videoData.images && Array.isArray(videoData.images) && videoData.images.length > 0) {
-      videoData.images.forEach((imgUrl: string, idx: number) => {
-        options.push({
-          id: `tiktok-img-${idx}`,
-          quality: `Image ${idx + 1}`,
-          format: 'mp4', // using mp4 as placeholder for image download
-          kind: 'image' as any,
-          url: imgUrl,
-        });
-        mediaItems.push({
-          type: 'image',
-          url: imgUrl,
-          thumbnail: imgUrl,
-          formats: [{
-            quality: `Image ${idx + 1}`,
-            url: imgUrl,
-            ext: 'jpg',
-          }],
-        });
-      });
-    }
-
-    if (options.length === 0) return null;
-
-    const title = videoData.title || 'TikTok Video';
-    const author = videoData.author?.unique_id ? `@${videoData.author.unique_id}` : undefined;
-
-    return {
-      platform: 'tiktok',
-      title,
-      author,
-      caption: title,
-      hashtags: extractHashtags(title),
-      thumbnail: videoData.cover,
-      options,
-      mediaItems: mediaItems.length > 0 ? mediaItems : undefined,
-    };
-  } catch {
-    return null;
-  }
-}
-
-// =====================================================================
 // VPS Engine Fallback (Tier 3)
 // =====================================================================
 async function extractViaVpsEngine(
@@ -547,18 +470,12 @@ async function extractViaVpsEngine(
 
     // Handle formats array (yt-dlp style)
     if (Array.isArray(resultObj.formats) && resultObj.formats.length > 0) {
-      const audioFormats = resultObj.formats.filter((f: any) => (f.vcodec === 'none' || !f.vcodec) && f.url);
-      const bestAudio = audioFormats.sort((a: any, b: any) => (b.abr || b.tbr || 0) - (a.abr || a.tbr || 0))[0];
-      const defaultAudioUrl = bestAudio?.url || audioFormats[0]?.url;
-
       for (const fmt of resultObj.formats) {
         if (!fmt.url) continue;
         const isAudio = fmt.vcodec === 'none' || (fmt.acodec !== 'none' && fmt.vcodec === 'none');
         const heightNum = fmt.height || (typeof fmt.resolution === 'string' ? parseInt(fmt.resolution.split('x')[1] || '0') : 0);
         const widthNum = fmt.width || (typeof fmt.resolution === 'string' ? parseInt(fmt.resolution.split('x')[0] || '0') : 0);
 
-        const isVideoOnly = !isAudio && (fmt.acodec === 'none' || !fmt.acodec);
-        const requiresMux = isVideoOnly && Boolean(defaultAudioUrl) && (heightNum >= 1080 || /1080|4k|2160/i.test(fmt.quality || fmt.format_note || fmt.resolution || ''));
 
         options.push({
           id: `vps-${fmt.format_id || options.length}`,
@@ -570,8 +487,7 @@ async function extractViaVpsEngine(
           height: heightNum ? parseInt(heightNum.toString()) : undefined,
           resolution: heightNum && widthNum ? `${widthNum}x${heightNum}` : fmt.resolution,
           ext: isAudio ? 'm4a' : 'mp4',
-          requiresMux: requiresMux ? true : undefined,
-          audioUrl: requiresMux ? defaultAudioUrl : undefined,
+
         });
 
         if (!isAudio) {
@@ -586,8 +502,7 @@ async function extractViaVpsEngine(
               resolution: heightNum && widthNum ? `${widthNum}x${heightNum}` : fmt.resolution,
               url: fmt.url,
               ext: 'mp4',
-              requiresMux: requiresMux ? true : undefined,
-              audioUrl: requiresMux ? defaultAudioUrl : undefined,
+
             }],
           });
         }
@@ -625,8 +540,6 @@ async function extractViaVpsEngine(
 }
 
 function detectPlatformFromUrl(url: string): SupportedPlatform {
-  if (/tiktok\.com/i.test(url)) return 'tiktok';
-  if (/youtube\.com|youtu\.be/i.test(url)) return 'youtube';
   if (/instagram\.com/i.test(url)) return 'instagram';
   if (/threads\.(?:net|com)/i.test(url)) return 'threads';
   if (/facebook\.com|fb\.watch/i.test(url)) return 'facebook';
@@ -1601,11 +1514,7 @@ async function extractViaExternalFallback(
             ? 'vimeo'
             : /x\.com|twitter\.com/i.test(url)
               ? 'x'
-              : /tiktok\.com/i.test(url)
-                ? 'tiktok'
-                : /youtube\.com|youtu\.be/i.test(url)
-                  ? 'youtube'
-                  : 'facebook';
+              : 'facebook';
 
     const title = resultObj.title || 'Extracted Video';
 

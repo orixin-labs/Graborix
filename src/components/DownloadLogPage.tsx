@@ -17,8 +17,6 @@ const PLATFORM_LABELS: Record<SupportedPlatform, string> = {
   threads: 'Threads',
   linkedin: 'LinkedIn',
   vimeo: 'Vimeo',
-  tiktok: 'TikTok',
-  youtube: 'YouTube',
   unknown: 'Link',
 };
 
@@ -30,8 +28,6 @@ const FILTERS: Array<{ id: SupportedPlatform | 'all'; label: string }> = [
   { id: 'x', label: 'X (Twitter)' },
   { id: 'linkedin', label: 'LinkedIn' },
   { id: 'vimeo', label: 'Vimeo' },
-  { id: 'tiktok', label: 'TikTok' },
-  { id: 'youtube', label: 'YouTube' },
 ];
 
 interface Props {

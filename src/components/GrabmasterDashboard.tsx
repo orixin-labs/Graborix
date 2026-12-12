@@ -58,15 +58,13 @@ interface AdminStatsResponse {
   avgLatencyMs: number;
 }
 
-const PLATFORMS = ['facebook', 'instagram', 'threads', 'x', 'linkedin', 'tiktok', 'youtube'] as const;
+const PLATFORMS = ['facebook', 'instagram', 'threads', 'x', 'linkedin'] as const;
 const PLATFORM_LABELS: Record<string, string> = {
   facebook: 'Facebook',
   instagram: 'Instagram',
   threads: 'Threads',
   x: 'X (Twitter)',
   linkedin: 'LinkedIn',
-  tiktok: 'TikTok',
-  youtube: 'YouTube',
 };
 const PLATFORM_COLORS: Record<string, string> = {
   facebook: '#1877F2',
@@ -74,8 +72,6 @@ const PLATFORM_COLORS: Record<string, string> = {
   threads: '#000000',
   x: '#000000',
   linkedin: '#0A66C2',
-  tiktok: '#000000',
-  youtube: '#FF0000',
 };
 
 const TIER_LABELS: Record<string, string> = {

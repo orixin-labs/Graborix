@@ -46,8 +46,6 @@ const PLATFORMS = [
   { id: 'threads', label: 'Threads', color: '#000000' },
   { id: 'x', label: 'X (Twitter)', color: '#000000' },
   { id: 'linkedin', label: 'LinkedIn', color: '#0A66C2' },
-  { id: 'tiktok', label: 'TikTok', color: '#000000' },
-  { id: 'youtube', label: 'YouTube', color: '#FF0000' },
 ] as const;
 
 const NAV_ITEMS: Array<{ id: LegalPageType; label: string }> = [
@@ -79,14 +77,6 @@ const PLATFORM_INSTRUCTIONS: Record<string, { mobile: string; desktop: string }>
   linkedin: {
     mobile: 'Open the LinkedIn app, tap the three-dot menu on any public video post, and select "Copy link to post".',
     desktop: 'On linkedin.com, click the three-dot menu on any public video post, then choose "Copy link to post".',
-  },
-  tiktok: {
-    mobile: 'Open the TikTok app, tap the share arrow on any public video, and select "Copy link".',
-    desktop: 'On tiktok.com, click the share arrow on any public video, then choose "Copy link".',
-  },
-  youtube: {
-    mobile: 'Open the YouTube app, tap "Share" on any public video or Short, and select "Copy link".',
-    desktop: 'On youtube.com, click "Share" on any public video or Short, then choose "Copy".',
   },
 };
 
@@ -356,7 +346,7 @@ function Badge({ icon, label }: { icon: React.ReactNode; label: string }) {
 const HOW_TO_FAQS = [
   {
     question: 'Which platforms does Graborix support?',
-    answer: 'Facebook, Instagram, Threads, X (Twitter), LinkedIn, TikTok, and YouTube (including Shorts). All public posts, Reels, videos, and Shorts are supported.',
+    answer: 'Facebook, Instagram, Threads, X (Twitter), and LinkedIn. All public posts, Reels, and videos are supported.',
   },
   {
     question: 'Can I download from private accounts or friends-only posts?',
@@ -394,7 +384,7 @@ function TermsOfUse() {
 
       <CalloutBox>
         <strong>Important: </strong>
-        Graborix is an independent web utility operated by Orixin Labs and is not affiliated with, endorsed by, or sponsored by Meta Platforms, Inc. (Facebook, Instagram, Threads), ByteDance Ltd. (TikTok), X Corp., LinkedIn Corporation, or Google LLC (YouTube).
+        Graborix is an independent web utility operated by Orixin Labs and is not affiliated with, endorsed by, or sponsored by Meta Platforms, Inc. (Facebook, Instagram, Threads), X Corp., or LinkedIn Corporation.
       </CalloutBox>
 
       <CalloutBox variant="warning">

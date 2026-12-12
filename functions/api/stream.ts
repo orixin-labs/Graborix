@@ -6,19 +6,8 @@ const ALLOWED_CDN_HOSTS = [
   'vimeocdn.com',
   'akamaized.net',
   'cloudfront.net',
-  'googlevideo.com',
-  'ytimg.com',
   'licdn.com',
-  'tiktokcdn.com',
-  'tiktokcdn-us.com',
-  'tiktokcdn-eu.com',
-  'tiktokv.com',
-  'tiktok.com',
-  'byteoversea.com',
-  'ibytedtos.com',
-  'ibyteimg.com',
-  'muscdn.com',
-  'musical.ly',
+  'media.licdn.com',
   'orixinlabs.com',
 ];
 
@@ -52,30 +41,16 @@ export const onRequestGet: PagesFunction = async (context) => {
   try {
     const rangeHeader = context.request.headers.get('Range');
 
-    const isTikTok =
-      parsedTarget.hostname.includes('tiktok') ||
-      parsedTarget.hostname.includes('byteoversea') ||
-      parsedTarget.hostname.includes('ibytedtos') ||
-      parsedTarget.hostname.includes('ibyteimg') ||
-      parsedTarget.hostname.includes('muscdn') ||
-      parsedTarget.hostname.includes('musical.ly');
-
-    // Attempt 1: For TikTok, start with TikTok Referer/Origin; for others, start without Referer
     const baseHeaders: Record<string, string> = {
       'User-Agent':
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
       Accept: '*/*',
-      ...(isTikTok
-        ? {
-            Referer: 'https://www.tiktok.com/',
-            Origin: 'https://www.tiktok.com',
-          }
-        : {}),
     };
     if (rangeHeader && mode !== 'thumb') {
       baseHeaders['Range'] = rangeHeader;
     }
 
+    // Attempt 1: start without Referer
     let upstreamRes = await fetch(parsedTarget.toString(), {
       headers: baseHeaders,
       redirect: 'follow',
@@ -87,7 +62,6 @@ export const onRequestGet: PagesFunction = async (context) => {
         headers: {
           ...baseHeaders,
           Referer: resolvePlatformReferer(parsedTarget.hostname),
-          ...(isTikTok ? { Origin: 'https://www.tiktok.com' } : {}),
         },
         redirect: 'follow',
       });
@@ -115,8 +89,9 @@ export const onRequestGet: PagesFunction = async (context) => {
 
     const utf8BaseName = sanitizeUtf8Filename(rawFilename);
     const asciiBaseName = sanitizeAsciiFilename(rawFilename);
-    const fullUtf8Name = `${utf8BaseName}.${ext}`;
-    const fullAsciiName = `${asciiBaseName}.${ext}`;
+    const uniqueStamp = Date.now().toString(36);
+    const fullUtf8Name = `${utf8BaseName}-${uniqueStamp}.${ext}`;
+    const fullAsciiName = `${asciiBaseName}-${uniqueStamp}.${ext}`;
 
     // RFC 6266 compliant Content-Disposition: strict ASCII in filename="", full UTF-8 in filename*=
     responseHeaders.set('Content-Type', 'application/octet-stream');

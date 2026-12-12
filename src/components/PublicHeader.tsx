@@ -35,18 +35,8 @@ export const PublicHeader: React.FC = () => {
           </span>
         </a>
 
-        {/* Right: Navigation */}
-        <nav className="flex items-center gap-4 sm:gap-6" aria-label="Primary">
-          <a href="/how-to" className="hover:opacity-75 transition-opacity cursor-pointer">
-            How to Use
-          </a>
-          <a href="/about" className="hover:opacity-75 transition-opacity cursor-pointer">
-            About
-          </a>
-          <a href="/contact" className="hover:opacity-75 transition-opacity cursor-pointer">
-            Contact
-          </a>
-
+        {/* Right: Theme toggle */}
+        <nav className="flex items-center" aria-label="Primary">
           {/* Theme toggle */}
           <button
             type="button"

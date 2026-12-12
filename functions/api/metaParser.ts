@@ -556,6 +556,55 @@ export async function extractLinkedInPost(url: string): Promise<ExtractionRespon
           });
         }
       });
+      // Single-video post: collapse quality variants into one preview item
+      if (options.length > 0) {
+        const first = options[0];
+        mediaItems.length = 0;
+        mediaItems.push({
+          type: 'video',
+          url: first.url,
+          width: first.width,
+          height: first.height,
+          formats: options.map((o) => ({
+            quality: o.quality,
+            resolution: o.resolution,
+            url: o.url,
+            ext: 'mp4',
+          })),
+        });
+      }
+    }
+
+    if (options.length === 0) {
+      const ogVideo =
+        html.match(/<meta[^>]+property=["']og:video:secure_url["'][^>]+content=["']([^"']+)["']/i) ||
+        html.match(/<meta[^>]+property=["']og:video["'][^>]+content=["']([^"']+)["']/i) ||
+        html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:video(?::secure_url)?["']/i);
+      if (ogVideo?.[1]) {
+        const videoUrl = decodeHtmlAndUnicode(ogVideo[1]);
+        options.push({
+          id: 'li-mp4-0',
+          quality: 'HD Original',
+          format: 'mp4',
+          kind: 'video',
+          url: videoUrl,
+          width,
+          height,
+          resolution: width && height ? `${width}x${height}` : undefined,
+        });
+        mediaItems.push({
+          type: 'video',
+          url: videoUrl,
+          width,
+          height,
+          formats: [{
+            quality: 'HD Original',
+            resolution: width && height ? `${width}x${height}` : undefined,
+            url: videoUrl,
+            ext: 'mp4',
+          }],
+        });
+      }
     }
 
     if (options.length === 0) {
