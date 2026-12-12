@@ -1292,6 +1292,10 @@ export default function App() {
           )}
         </section>
 
+        <div className="max-w-4xl mx-auto px-4 sm:px-6">
+          <div className="border-t border-slate-200/80 dark:border-slate-800/80 my-8" />
+        </div>
+
         {/* How It Works Section */}
         <section id="how-it-works" className="max-w-4xl mx-auto px-4 sm:px-6 py-10 space-y-8">
           <div className="text-center space-y-2">
@@ -1305,7 +1309,7 @@ export default function App() {
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
             <div
-              className="space-y-3"
+              className="rounded-2xl border border-slate-200/80 bg-white/80 dark:border-slate-800 dark:bg-slate-900/60 p-5 shadow-sm space-y-3"
             >
               <div className="flex items-center justify-between">
                 <div
@@ -1325,7 +1329,7 @@ export default function App() {
             </div>
 
             <div
-              className="space-y-3"
+              className="rounded-2xl border border-slate-200/80 bg-white/80 dark:border-slate-800 dark:bg-slate-900/60 p-5 shadow-sm space-y-3"
             >
               <div className="flex items-center justify-between">
                 <div
@@ -1345,7 +1349,7 @@ export default function App() {
             </div>
 
             <div
-              className="space-y-3"
+              className="rounded-2xl border border-slate-200/80 bg-white/80 dark:border-slate-800 dark:bg-slate-900/60 p-5 shadow-sm space-y-3"
             >
               <div className="flex items-center justify-between">
                 <div
@@ -1382,41 +1386,38 @@ export default function App() {
           </div>
 
           {/* PWA Install Banner */}
-          <div
-            className="py-2 flex flex-wrap items-center justify-between gap-4"
-          >
-            <div className="flex items-center gap-3">
+          <div className="py-2">
+            <div className="flex items-center justify-between gap-3">
               <BrandLogo className="w-11 h-11 shrink-0"/>
-              <span className="text-xs sm:text-sm font-medium">
-                Install Graborix as an app for one-tap mobile sharing and quick home screen access.
-              </span>
+              {deferredPrompt ? (
+                <button
+                  type="button"
+                  onClick={handleInstallApp}
+                  className="shrink-0 px-4 py-2 rounded-lg text-xs font-semibold text-white cursor-pointer"
+                  style={{ backgroundColor: 'var(--accent-primary)' }}
+                >
+                  Install App
+                </button>
+              ) : (
+                <span
+                  className="shrink-0 text-xs font-medium px-3 py-1.5 rounded-lg"
+                  style={{
+                    backgroundColor: 'var(--accent-soft)',
+                    color: 'var(--accent-ink)',
+                  }}
+                >
+                  PWA Ready
+                </span>
+              )}
             </div>
-
-            {deferredPrompt ? (
-              <button
-                type="button"
-                onClick={handleInstallApp}
-                className="ml-auto self-end sm:self-center px-4 py-2 rounded-lg text-xs font-semibold text-white cursor-pointer"
-                style={{ backgroundColor: 'var(--accent-primary)' }}
-              >
-                Install App
-              </button>
-            ) : (
-              <span
-                className="ml-auto self-end sm:self-center text-xs font-medium px-3 py-1.5 rounded-lg"
-                style={{
-                  backgroundColor: 'var(--accent-soft)',
-                  color: 'var(--accent-ink)',
-                }}
-              >
-                PWA Ready
-              </span>
-            )}
+            <p className="text-xs sm:text-sm font-medium mt-2">
+              Install Graborix as an app for one-tap mobile sharing and quick home screen access.
+            </p>
           </div>
         </section>
 
         {/* FAQ Accordion Section */}
-        <section id="faq" className="max-w-3xl mx-auto px-4 sm:px-6 py-10 space-y-6">
+        <section id="faq" className="max-w-3xl mx-auto px-4 sm:px-6 pt-10 pb-6 space-y-6">
           <div className="text-center space-y-2">
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
               Frequently Asked Questions
@@ -1426,7 +1427,7 @@ export default function App() {
             </p>
           </div>
 
-          <div className="space-y-3">
+          <div className="space-y-3" style={{ overflowAnchor: 'none' }}>
             {FAQ_ITEMS.map((faq, idx) => {
               const isOpen = openFaqIndex === idx;
               return (
@@ -1436,7 +1437,11 @@ export default function App() {
                 >
                   <button
                     type="button"
-                    onClick={() => setOpenFaqIndex(isOpen ? null : idx)}
+                    onClick={() => {
+                      const y = window.scrollY;
+                      setOpenFaqIndex(isOpen ? null : idx);
+                      requestAnimationFrame(() => window.scrollTo({ top: y }));
+                    }}
                     className="w-full px-1 py-4 text-left flex items-center justify-between gap-4 text-sm font-semibold cursor-pointer"
                   >
                     <span>{faq.question}</span>
@@ -1462,7 +1467,7 @@ export default function App() {
 
       {/* Footer with Global Lifetime Downloads Counter */}
       <footer
-        className="border-t mt-12"
+        className="border-t mt-4"
         style={{ borderColor: 'var(--border-subtle)' }}
       >
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 flex flex-col lg:flex-row items-center justify-center lg:justify-between gap-6 text-center lg:text-left">

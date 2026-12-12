@@ -469,7 +469,7 @@ function PrivacyPolicy() {
 
       <LegalSection title="Your Rights" items={[
         'Clear all local data via the Download Log page.',
-        'Revoke admin session via the Lock button in /grabmaster.',
+        'End the admin session via the Exit button in /grabmaster.',
         'Contact legal@orixinlabs.com for data protection inquiries.',
       ]} />
     </div>

@@ -109,7 +109,7 @@ export default function GrabmasterDashboard({ onNavigate }: GrabmasterDashboardP
   const [adminToken, setAdminToken] = useState<string>('');
   const [tokenValid, setTokenValid] = useState(false);
   const [showTokenInput, setShowTokenInput] = useState(false);
-  const [autoRefresh, setAutoRefresh] = useState(false);
+  const [autoRefresh, setAutoRefresh] = useState(true);
   const [verifying, setVerifying] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [logFilter, setLogFilter] = useState<LogFilter>('all');
@@ -530,7 +530,7 @@ export default function GrabmasterDashboard({ onNavigate }: GrabmasterDashboardP
           </div>
 
           {/* Desktop Table */}
-          <div className="hidden md:block overflow-x-auto">
+          <div className="hidden lg:block overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
                 <tr className="text-left text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
@@ -579,8 +579,8 @@ export default function GrabmasterDashboard({ onNavigate }: GrabmasterDashboardP
             </table>
           </div>
 
-          {/* Mobile Stacked Cards */}
-          <div className="md:hidden p-3 space-y-3">
+          {/* Mobile & Tablet Stacked Cards */}
+          <div className="lg:hidden p-3 space-y-3">
             {filteredLogs.length === 0 ? (
               <div className="text-center text-muted-foreground py-6 text-sm">
                 No logs match the current filter
@@ -592,33 +592,33 @@ export default function GrabmasterDashboard({ onNavigate }: GrabmasterDashboardP
                   className="rounded-xl p-3 border"
                   style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-well)' }}
                 >
-                  {/* Line 1: Platform + Status + Latency */}
+                  {/* Top row: Platform + Status left, Request ID right */}
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       {getPlatformBadge(log.platform)}
                       {getStatusBadge(log.status)}
                     </div>
-                    <span className="font-mono text-[10px] text-muted-foreground whitespace-nowrap">
-                      {log.latencyMs}ms
+                    <span className="font-mono text-[10px] text-muted-foreground whitespace-nowrap truncate">
+                      {log.requestId}
                     </span>
                   </div>
-                  {/* Line 2: Request ID + Tier + Timestamp + Error */}
-                  <div className="flex flex-col gap-1.5 mt-2 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-mono text-[10px] text-secondary flex-1 min-w-0 truncate">
-                        {log.requestId}
+                  {/* Bottom row: Timestamp left, Latency + Tier right */}
+                  <div className="flex items-center justify-between gap-2 mt-2.5">
+                    <span className="font-mono text-[10px] text-muted-foreground whitespace-nowrap">
+                      {formatTimestamp(log.timestamp)}
+                    </span>
+                    <div className="flex items-center justify-end gap-2">
+                      <span className="font-mono text-[10px] text-muted-foreground whitespace-nowrap">
+                        {log.latencyMs}ms
                       </span>
                       {getTierBadge(log.tier)}
-                      <span className="font-mono text-[10px] text-muted-foreground whitespace-nowrap">
-                        {formatTimestamp(log.timestamp)}
-                      </span>
                     </div>
-                    {log.errorReason && (
-                      <div className="text-[10px] text-rose-600 dark:text-rose-400 font-mono leading-relaxed">
-                        {log.errorReason}
-                      </div>
-                    )}
                   </div>
+                  {log.errorReason && (
+                    <div className="text-[10px] text-rose-600 dark:text-rose-400 font-mono leading-relaxed mt-2">
+                      {log.errorReason}
+                    </div>
+                  )}
                 </div>
               ))
             )}

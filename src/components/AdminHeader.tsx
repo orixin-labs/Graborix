@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Globe, Lock, RefreshCw } from 'lucide-react';
+import { Globe, LogOut, RefreshCw } from 'lucide-react';
 
 const SHADOW_SM =
   'shadow-[0px_2px_3px_-1px_rgba(0,0,0,0.1),0px_1px_0px_0px_rgba(25,28,33,0.02),0px_0px_0px_1px_rgba(25,28,33,0.08)]';
@@ -51,7 +51,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
           </span>
         </div>
 
-        {/* Right: Public Site, Refresh, Auto toggle, Lock */}
+        {/* Right: Public Site, Refresh, Auto toggle, Exit */}
         <div className="flex items-center gap-2 shrink-0">
           <a
             href="/"
@@ -110,10 +110,11 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
           <button
             type="button"
             onClick={onLock}
+            title="Exit / End Ops Session"
             className="inline-flex items-center justify-center p-1.5 rounded-lg cursor-pointer text-muted-foreground hover:text-foreground transition-colors"
-            aria-label="Lock dashboard"
+            aria-label="Exit / End Ops Session"
           >
-            <Lock className="w-4 h-4" />
+            <LogOut className="w-4 h-4" />
           </button>
         </div>
       </div>
